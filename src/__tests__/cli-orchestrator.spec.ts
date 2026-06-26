@@ -4,6 +4,10 @@ import type { TaskJson } from '../types.js';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+// Import real config module bypassing any mock.module('../config.js') from other test files.
+// The query parameter creates a fresh module identity that isn't affected by the mock registry.
+const realConfig = await import('../config.ts?test-real');
+
 // --- Mock dependencies ---
 
 const mockDetectRepo = mock();
@@ -21,9 +25,8 @@ mock.module('../entry/task-factory.js', () => ({ createTask: mockCreateTask }));
 
 const mockBuildPipelineConfig = mock();
 mock.module('../config.js', () => ({
+  ...realConfig,
   buildPipelineConfig: mockBuildPipelineConfig,
-  loadProjects: mock(),
-  resolveRepoPath: mock(),
 }));
 
 const mockRunPipeline = mock();

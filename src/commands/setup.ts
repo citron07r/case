@@ -1,0 +1,143 @@
+/**
+ * `ca setup` — install CASE integration files for coding tools.
+ *
+ * Modes:
+ *   `ca setup --global`       Install user-scoped configs for all tools
+ *   `ca setup <repo-name>`    Install per-repo configs for a project from projects.json
+ *   `ca setup --tool <name>`  Limit to a specific tool (claude-code, junie, codex, droid)
+ *   `ca setup --force`        Overwrite existing files
+ */
+
+import { parseArgs } from 'node:util';
+import { resolve } from 'node:path';
+// config.js is imported dynamically inside handler() with a query parameter
+// to avoid Bun mock.module contamination from other spec files.
+import { resolvePackageRoot } from '../paths.js';
+import { installGlobal, installRepo } from '../setup/installer.js';
+import { isValidToolName, ALL_TOOLS } from '../setup/paths.js';
+import type { ToolName } from '../setup/paths.js';
+import type { InstallResult } from '../setup/installer.js';
+
+export const description = 'Install CASE integration files for coding tools';
+
+export async function handler(argv: string[]): Promise<number> {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    printHelp();
+    return 0;
+  }
+
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      options: {
+        global: { type: 'boolean' },
+        tool: { type: 'string' },
+        force: { type: 'boolean' },
+      },
+      allowPositionals: true,
+      strict: true,
+    });
+  } catch (err) {
+    process.stderr.write(`ca setup: ${(err as Error).message}\n`);
+    printHelp();
+    return 1;
+  }
+
+  const isGlobal = parsed.values.global ?? false;
+  const force = parsed.values.force ?? false;
+  const toolFlag = parsed.values.tool as string | undefined;
+  const repoName = parsed.positionals[0];
+
+  // Validate --tool flag
+  let tools: ToolName[] | undefined;
+  if (toolFlag) {
+    if (!isValidToolName(toolFlag)) {
+      process.stderr.write(`ca setup: invalid tool '${toolFlag}'. Must be one of: ${ALL_TOOLS.join(', ')}\n`);
+      return 1;
+    }
+    tools = [toolFlag];
+  }
+
+  // Must specify either --global or a repo name
+  if (!isGlobal && !repoName) {
+    process.stderr.write('ca setup: specify --global or a repo name.\n');
+    printHelp();
+    return 1;
+  }
+
+  // Cannot specify both --global and a repo name
+  if (isGlobal && repoName) {
+    process.stderr.write('ca setup: cannot use --global and a repo name together.\n');
+    return 1;
+  }
+
+  const caseRoot = resolvePackageRoot();
+  const templatesRoot = resolve(caseRoot, 'templates');
+
+  let results: InstallResult[];
+
+  if (isGlobal) {
+    results = installGlobal(templatesRoot, { force, tools });
+    process.stdout.write('CASE setup (global):\n');
+  } else {
+    // Resolve repo path from projects.json
+    let repoPath: string;
+    try {
+      const { loadProjectsManifest, resolveRepoPath: resolveRepo } = await import('../config.js?setup');
+      const manifest = await loadProjectsManifest(caseRoot);
+      const project = manifest.repos.find((p) => p.name === repoName);
+      if (!project) {
+        const available = manifest.repos.map((p) => p.name).join(', ');
+        process.stderr.write(`ca setup: repo '${repoName}' not found in projects.json. Available: ${available}\n`);
+        return 1;
+      }
+      repoPath = resolveRepo(manifest.repoBasePath, project.path);
+    } catch (err) {
+      process.stderr.write(`ca setup: ${(err as Error).message}\n`);
+      return 1;
+    }
+
+    results = installRepo(templatesRoot, repoPath, { force, tools });
+    process.stdout.write(`CASE setup (${repoName} → ${repoPath}):\n`);
+  }
+
+  // Print summary
+  for (const r of results) {
+    const icon = r.action === 'skipped' ? '○' : '●';
+    process.stdout.write(`  ${icon} ${r.action.padEnd(12)} ${r.dest}\n`);
+  }
+
+  const created = results.filter((r) => r.action !== 'skipped').length;
+  const skipped = results.filter((r) => r.action === 'skipped').length;
+  process.stdout.write(`\n${created} file(s) installed, ${skipped} skipped.\n`);
+  if (skipped > 0 && !force) {
+    process.stdout.write('Use --force to overwrite existing files.\n');
+  }
+
+  return 0;
+}
+
+function printHelp(): void {
+  process.stdout.write(
+    [
+      'Usage: ca setup [options] [repo-name]',
+      '',
+      'Install CASE integration files for coding tools (Claude Code, Junie, Codex, Droid).',
+      '',
+      'Modes:',
+      '  ca setup --global          Install user-scoped configs (~/.claude/, ~/.junie/, ~/.codex/)',
+      '  ca setup <repo-name>       Install per-repo configs for a project from projects.json',
+      '',
+      'Options:',
+      '  --tool <name>              Limit to a specific tool: claude-code, junie, codex, droid',
+      '  --force                    Overwrite existing files',
+      '  --help, -h                 Show this help',
+      '',
+      'Templates are read from case/templates/ and copied to the appropriate directories.',
+      'Running setup multiple times is safe — existing files are skipped unless --force is used.',
+      'Re-run after updating CASE to refresh integration files.',
+      '',
+    ].join('\n'),
+  );
+}
