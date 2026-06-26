@@ -9,7 +9,7 @@ import { runCommand } from '../util/run-command.js';
 import { createStructuredLogRenderer } from '../render/structured-log.js';
 import { formatSetupStep } from '../render/format.js';
 import type { Notifier } from '../notify.js';
-import type { IssueContext, PipelineMode, PipelinePhase, TaskCreateRequest, EvidenceStrategy } from '../types.js';
+import type { IssueContext, PipelineMode, PipelinePhase, TaskCreateRequest, EvidenceStrategy, RuntimeName } from '../types.js';
 import { resolveEvidenceStrategy } from '../types.js';
 import type { TaskMatch } from './task-scanner.js';
 
@@ -23,6 +23,8 @@ export interface CliOrchestratorOptions {
   caseRoot: string;
   /** Renderer override: 'tui' for full-screen TUI mode. */
   renderer?: 'structured' | 'tui';
+  /** Runtime adapter name from CLI flag. */
+  runtimeName?: RuntimeName;
 }
 
 const SETUP_PHASE: PipelinePhase = 'setup';
@@ -48,7 +50,7 @@ function setupStep(notifier: Notifier, label: string, detail?: string): void {
  *   4. Dispatch to runPipeline()
  */
 export async function runCliOrchestrator(options: CliOrchestratorOptions): Promise<void> {
-  const { argument, mode, dryRun, fresh, caseRoot, renderer } = options;
+  const { argument, mode, dryRun, fresh, caseRoot, renderer, runtimeName } = options;
 
   const notifier = createStructuredLogRenderer({ mode });
   const setupStartedAt = Date.now();
@@ -71,7 +73,7 @@ export async function runCliOrchestrator(options: CliOrchestratorOptions): Promi
   }
 
   if (match) {
-    return resumeTask(match, detected.path, mode, dryRun, notifier, setupStartedAt, renderer);
+    return resumeTask(match, detected.path, mode, dryRun, notifier, setupStartedAt, renderer, runtimeName);
   }
 
   // No existing task found — create new or exit
@@ -131,6 +133,7 @@ export async function runCliOrchestrator(options: CliOrchestratorOptions): Promi
     taskJsonPath: taskResult.taskJsonPath,
     mode,
     dryRun,
+    runtimeName,
   });
 
   await runPipeline({ ...config, notifier, renderer });
@@ -148,6 +151,7 @@ async function resumeTask(
   notifier: Notifier,
   setupStartedAt: number,
   renderer?: 'structured' | 'tui',
+  runtimeName?: RuntimeName,
 ): Promise<void> {
   const { taskJson, taskJsonPath, entryPhase } = match;
 
@@ -173,6 +177,7 @@ async function resumeTask(
     taskJsonPath,
     mode,
     dryRun,
+    runtimeName,
   });
 
   notifier.phaseEnd(SETUP_PHASE, 'cli', Date.now() - setupStartedAt, 'completed');

@@ -5,7 +5,8 @@ import { runCliOrchestrator } from '../entry/cli-orchestrator.js';
 import { startOrchestratorSession } from '../agent/orchestrator-session.js';
 import { createLogger } from '../util/logger.js';
 import { resolvePackageRoot } from '../paths.js';
-import type { PipelineMode } from '../types.js';
+import type { PipelineMode, RuntimeName } from '../types.js';
+import { isValidRuntimeName, RUNTIME_NAMES } from '../agent/adapters/registry.js';
 
 const log = createLogger();
 
@@ -29,6 +30,7 @@ export async function handler(argv: string[]): Promise<number> {
     options: {
       task: { type: 'string', short: 't' },
       mode: { type: 'string', short: 'm' },
+      runtime: { type: 'string', short: 'r' },
       agent: { type: 'boolean' },
       model: { type: 'string' },
       'dry-run': { type: 'boolean' },
@@ -77,6 +79,9 @@ export async function handler(argv: string[]): Promise<number> {
     return 1;
   }
 
+  const runtimeName = resolveRuntimeFlag(values.runtime as string | undefined);
+  if (runtimeName === false) return 1;
+
   const caseRoot = resolvePackageRoot();
 
   // Suppress structured JSON logs for interactive CLI use
@@ -90,6 +95,7 @@ export async function handler(argv: string[]): Promise<number> {
       fresh: (values.fresh as boolean) ?? false,
       caseRoot,
       renderer: values.tui ? 'tui' : undefined,
+      runtimeName: runtimeName ?? undefined,
     });
     return 0;
   } catch (err) {
@@ -110,6 +116,7 @@ Run the agent pipeline for a GitHub or Linear issue.
 Options:
   --task, -t <file>       Run an existing task JSON file directly
   --agent                 Start an interactive steering session
+  --runtime, -r <name>    Runtime adapter: ${RUNTIME_NAMES.join(', ')} (default: pi)
   --model <model>         Override model for all agents in this run
   --mode, -m <mode>       "attended" (default) or "unattended"
   --dry-run               Validate without spawning agents
@@ -133,11 +140,15 @@ async function runTaskFlow(values: Record<string, unknown>): Promise<number> {
     return 1;
   }
 
+  const runtimeName = resolveRuntimeFlag(values.runtime as string | undefined);
+  if (runtimeName === false) return 1;
+
   try {
     const config = await buildPipelineConfig({
       taskJsonPath: taskPath,
       mode,
       dryRun: values['dry-run'] as boolean | undefined,
+      runtimeName: runtimeName ?? undefined,
     });
 
     if (values.tui) {
@@ -152,4 +163,17 @@ async function runTaskFlow(values: Record<string, unknown>): Promise<number> {
     process.stderr.write(`Fatal: ${msg}\n`);
     return 1;
   }
+}
+
+/**
+ * Validate the --runtime flag value.
+ * Returns the validated RuntimeName, null if not provided, or false on validation error.
+ */
+function resolveRuntimeFlag(raw: string | undefined): RuntimeName | null | false {
+  if (!raw) return null;
+  if (!isValidRuntimeName(raw)) {
+    process.stderr.write(`Error: --runtime must be one of: ${RUNTIME_NAMES.join(', ')}\n`);
+    return false;
+  }
+  return raw;
 }

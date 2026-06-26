@@ -17,6 +17,11 @@
         "orchestrator": { "oneOf": [{ "$ref": "#/$defs/modelConfig" }, { "type": "null" }] }
       },
       "additionalProperties": false
+    },
+    "defaultRuntime": {
+      "type": "string",
+      "description": "Default runtime adapter for agent execution. Overridden by --runtime CLI flag.",
+      "enum": ["pi", "claude-code", "junie", "codex", "droid"]
     }
   },
   "additionalProperties": false,

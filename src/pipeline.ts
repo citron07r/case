@@ -16,7 +16,7 @@ import { getCurrentPromptVersions, findPriorRunId } from './versioning/prompt-tr
 import { EventAppender } from './events/appender.js';
 import { generatePlan } from './events/plan.js';
 import { projectMetrics } from './events/projections.js';
-import { PiRuntimeAdapter } from './agent/adapters/pi-adapter.js';
+import { createRuntime } from './agent/adapters/registry.js';
 import { createLogger } from './util/logger.js';
 import { buildGraph } from './dag/builder.js';
 import { executeGraph, type ExecuteGraphContext } from './dag/executor.js';
@@ -88,7 +88,7 @@ async function runPipelineBody(
   const maxRevisionCycles = config.maxRevisionCycles ?? 2;
 
   const runId = crypto.randomUUID();
-  config.runtime ??= new PiRuntimeAdapter();
+  config.runtime ??= createRuntime(config.runtimeName ?? 'pi');
 
   // Event log is mutable runtime state — lives under <repo>/.case/<taskId>/events/.
   const appender = new EventAppender(config.dataDir, task.id, runId, store);

@@ -1,7 +1,8 @@
 import { dirname, isAbsolute, resolve } from 'node:path';
-import type { PipelineConfig, PipelineMode, ProjectEntry } from './types.js';
+import type { PipelineConfig, PipelineMode, ProjectEntry, RuntimeName } from './types.js';
 import { isEmbeddedPackageRoot, resolveDataDir, resolvePackageRoot } from './paths.js';
 import { configExists, readConfig } from './data-dir.js';
+import { isValidRuntimeName } from './agent/adapters/registry.js';
 
 interface ProjectsManifest {
   repos: ProjectEntry[];
@@ -101,6 +102,8 @@ export async function buildPipelineConfig(opts: {
   taskJsonPath: string;
   mode?: PipelineMode;
   dryRun?: boolean;
+  /** Explicit runtime name from CLI flag — overrides config default. */
+  runtimeName?: RuntimeName;
 }): Promise<PipelineConfig> {
   const taskJsonPath = resolve(opts.taskJsonPath);
   const raw = await Bun.file(taskJsonPath).text();
@@ -125,6 +128,21 @@ export async function buildPipelineConfig(opts: {
   // Mode priority: CLI flag > task JSON field > default
   const mode = opts.mode ?? task.mode ?? 'attended';
 
+  // Runtime resolution: CLI flag > config.json defaultRuntime > undefined (pipeline default)
+  let runtimeName: RuntimeName | undefined = opts.runtimeName;
+  if (!runtimeName) {
+    try {
+      if (configExists()) {
+        const cfg = readConfig();
+        if (cfg.defaultRuntime && isValidRuntimeName(cfg.defaultRuntime)) {
+          runtimeName = cfg.defaultRuntime as RuntimeName;
+        }
+      }
+    } catch {
+      // Config read failure — fall through to pipeline default
+    }
+  }
+
   return {
     mode,
     taskJsonPath,
@@ -136,5 +154,6 @@ export async function buildPipelineConfig(opts: {
     dataDir,
     maxRetries: 1,
     dryRun: opts.dryRun ?? false,
+    runtimeName,
   };
 }

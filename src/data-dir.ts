@@ -36,6 +36,8 @@ export interface CaseConfig {
   projects: string;
   /** Informational — consumed by the orchestrator/agents in a later phase. */
   defaultModel: string;
+  /** Default runtime adapter for agent execution (e.g., 'pi', 'claude-code'). */
+  defaultRuntime?: string;
 }
 
 export const DEFAULT_CONFIG: CaseConfig = {

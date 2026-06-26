@@ -111,6 +111,9 @@ export const REVIEWER_SOFT_CATEGORIES = ['test-sufficiency', 'pattern-fit'] as c
 
 export type PipelineMode = 'attended' | 'unattended';
 
+/** Available runtime adapter names for agent execution. */
+export type RuntimeName = 'pi' | 'claude-code' | 'junie' | 'codex' | 'droid';
+
 export type PipelineProfile = 'tiny' | 'standard';
 
 /** Which phases run for each profile. Order matters — pipeline executes in this order. */
@@ -161,6 +164,8 @@ export interface PipelineConfig {
   eventAppender?: import('./events/appender.js').EventAppender;
   /** Agent runtime for spawning agents. */
   runtime?: import('./agent/runtime.js').CaseAgentRuntime;
+  /** Selected runtime adapter name (resolved from CLI flag or config). */
+  runtimeName?: RuntimeName;
   /**
    * Renderer selector: `'structured'` (default) is the line-based stdout
    * renderer; `'tui'` launches a full-screen pi-tui session. Ignored when a
