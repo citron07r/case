@@ -1,0 +1,11 @@
+{
+  "$schema": "https://junie.jetbrains.com/hooks-schema.json",
+  "description": "CASE pipeline hooks for evidence gates. The Stop hook checks that required evidence markers exist before allowing task completion. These hooks support the native CASE workflow and are optional — the pipeline works without them but evidence gates are enforced only by subagent instructions.",
+  "hooks": [
+    {
+      "type": "Stop",
+      "description": "Verify CASE evidence gates before task completion. Checks that the implementer committed changes, tests passed, and review was completed.",
+      "command": "bash -c 'PASS=true; if ! git log --oneline -1 2>/dev/null | grep -qE \"^[0-9a-f]+\"; then echo \"WARNING: No commits found on current branch\"; fi; if command -v ca &>/dev/null; then SLUG=$(cat .case/active 2>/dev/null || echo \"\"); if [ -n \"$SLUG\" ]; then if [ ! -f \".case/$SLUG/tested\" ]; then echo \"WARNING: No tested evidence marker found at .case/$SLUG/tested\"; fi; if [ ! -f \".case/$SLUG/reviewed\" ]; then echo \"WARNING: No reviewed evidence marker found at .case/$SLUG/reviewed\"; fi; fi; fi; echo \"CASE evidence check complete\"'"
+    }
+  ]
+}

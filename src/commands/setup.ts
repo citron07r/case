@@ -6,6 +6,7 @@
  *   `ca setup <repo-name>`    Install per-repo configs for a project from projects.json
  *   `ca setup --tool <name>`  Limit to a specific tool (claude-code, junie, codex, droid)
  *   `ca setup --force`        Overwrite existing files
+ *   `ca setup --mode native`  Install principle-driven (agent-native) templates
  */
 
 import { parseArgs } from 'node:util';
@@ -14,8 +15,8 @@ import { resolve } from 'node:path';
 // to avoid Bun mock.module contamination from other spec files.
 import { resolvePackageRoot } from '../paths.js';
 import { installGlobal, installRepo } from '../setup/installer.js';
-import { isValidToolName, ALL_TOOLS } from '../setup/paths.js';
-import type { ToolName } from '../setup/paths.js';
+import { isValidToolName, isValidSetupMode, ALL_TOOLS, ALL_MODES } from '../setup/paths.js';
+import type { ToolName, SetupMode } from '../setup/paths.js';
 import type { InstallResult } from '../setup/installer.js';
 
 export const description = 'Install CASE integration files for coding tools';
@@ -34,6 +35,7 @@ export async function handler(argv: string[]): Promise<number> {
         global: { type: 'boolean' },
         tool: { type: 'string' },
         force: { type: 'boolean' },
+        mode: { type: 'string' },
       },
       allowPositionals: true,
       strict: true,
@@ -47,6 +49,7 @@ export async function handler(argv: string[]): Promise<number> {
   const isGlobal = parsed.values.global ?? false;
   const force = parsed.values.force ?? false;
   const toolFlag = parsed.values.tool as string | undefined;
+  const modeFlag = parsed.values.mode as string | undefined;
   const repoName = parsed.positionals[0];
 
   // Validate --tool flag
@@ -57,6 +60,16 @@ export async function handler(argv: string[]): Promise<number> {
       return 1;
     }
     tools = [toolFlag];
+  }
+
+  // Validate --mode flag
+  let mode: SetupMode = 'integrated';
+  if (modeFlag) {
+    if (!isValidSetupMode(modeFlag)) {
+      process.stderr.write(`ca setup: invalid mode '${modeFlag}'. Must be one of: ${ALL_MODES.join(', ')}\n`);
+      return 1;
+    }
+    mode = modeFlag;
   }
 
   // Must specify either --global or a repo name
@@ -78,13 +91,21 @@ export async function handler(argv: string[]): Promise<number> {
   let results: InstallResult[];
 
   if (isGlobal) {
-    results = installGlobal(templatesRoot, { force, tools });
-    process.stdout.write('CASE setup (global):\n');
+    results = installGlobal(templatesRoot, { force, tools, mode });
+    const modeLabel = mode === 'native' ? 'global, native' : 'global';
+    process.stdout.write(`CASE setup (${modeLabel}):\n`);
   } else {
     // Resolve repo path from projects.json
     let repoPath: string;
     try {
-      const { loadProjectsManifest, resolveRepoPath: resolveRepo } = await import('../config.js?setup');
+      // Non-literal specifier with the `?setup` query: the query gives Bun a
+      // distinct module instance (dodging mock.module contamination from other
+      // spec files), and the indirection stops tsc from resolving the
+      // query-suffixed path (TS2307). The cast restores full typing.
+      const configSpecifier = '../config.js?setup';
+      const { loadProjectsManifest, resolveRepoPath: resolveRepo } = (await import(
+        configSpecifier
+      )) as typeof import('../config.js');
       const manifest = await loadProjectsManifest(caseRoot);
       const project = manifest.repos.find((p) => p.name === repoName);
       if (!project) {
@@ -98,7 +119,7 @@ export async function handler(argv: string[]): Promise<number> {
       return 1;
     }
 
-    results = installRepo(templatesRoot, repoPath, { force, tools });
+    results = installRepo(templatesRoot, repoPath, { force, tools, mode });
     process.stdout.write(`CASE setup (${repoName} → ${repoPath}):\n`);
   }
 
@@ -130,12 +151,18 @@ function printHelp(): void {
       '  ca setup <repo-name>       Install per-repo configs for a project from projects.json',
       '',
       'Options:',
+      '  --mode <mode>              Template mode: integrated (default) or native (principle-driven)',
       '  --tool <name>              Limit to a specific tool: claude-code, junie, codex, droid',
       '  --force                    Overwrite existing files',
       '  --help, -h                 Show this help',
       '',
+      'The integrated mode (default) installs templates that shell out to `ca` commands.',
+      'The native mode installs principle-driven templates that encode CASE phase workflow',
+      'directly into agent-native instructions, with optional `ca` usage when available.',
+      '',
       'Templates are read from case/templates/ and copied to the appropriate directories.',
       'Running setup multiple times is safe — existing files are skipped unless --force is used.',
+      'Both modes can coexist — native templates use distinct file names (case-native-*).',
       'Re-run after updating CASE to refresh integration files.',
       '',
     ].join('\n'),
