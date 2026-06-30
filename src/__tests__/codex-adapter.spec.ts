@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'bun:test';
 import { CodexAdapter } from '../agent/adapters/codex-adapter.js';
 import type { SpawnAgentOptions } from '../types.js';
-import type { WorkspacePolicy } from '../agent/runtime.js';
 
 function makeOptions(overrides: Partial<SpawnAgentOptions> = {}): SpawnAgentOptions {
   return {
@@ -41,6 +40,29 @@ describe('CodexAdapter', () => {
     it('includes the prompt as the last positional argument', () => {
       const args = adapter.buildArgs('implement the feature', 'sys', makeOptions(), 'mutable');
       expect(args[args.length - 1]).toBe('implement the feature');
+    });
+
+    describe('model passthrough', () => {
+      it('adds --model when options.model is set', () => {
+        const opts = makeOptions({ model: 'o3' });
+        const args = adapter.buildArgs('do stuff', 'sys', opts, 'read-only');
+        const idx = args.indexOf('--model');
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(args[idx + 1]).toBe('o3');
+      });
+
+      it('does not add --model when options.model is not set', () => {
+        const args = adapter.buildArgs('do stuff', 'sys', makeOptions(), 'read-only');
+        expect(args).not.toContain('--model');
+      });
+
+      it('places --model after exec subcommand', () => {
+        const opts = makeOptions({ model: 'o3-mini' });
+        const args = adapter.buildArgs('do stuff', 'sys', opts, 'read-only');
+        const execIdx = args.indexOf('exec');
+        const modelIdx = args.indexOf('--model');
+        expect(modelIdx).toBeGreaterThan(execIdx);
+      });
     });
 
     describe('permission mapping', () => {
@@ -94,14 +116,99 @@ describe('CodexAdapter', () => {
       expect(a).toEqual(b);
     });
 
-    it('read-only args have the expected shape', () => {
-      const args = adapter.buildArgs('analyze code', 'sys', makeOptions(), 'read-only');
-      expect(args).toEqual(['exec', '--sandbox', 'read-only', '-C', '/tmp/repo', 'analyze code']);
+    it('always includes --json for the parseable event stream', () => {
+      const args = adapter.buildArgs('do stuff', 'sys', makeOptions(), 'read-only');
+      expect(args).toContain('--json');
     });
 
-    it('mutable args have the expected shape', () => {
+    it('read-only args have the expected shape (no model)', () => {
+      const args = adapter.buildArgs('analyze code', 'sys', makeOptions(), 'read-only');
+      expect(args).toEqual(['exec', '--json', '--sandbox', 'read-only', '-C', '/tmp/repo', 'analyze code']);
+    });
+
+    it('mutable args have the expected shape (no model)', () => {
       const args = adapter.buildArgs('fix tests', 'sys', makeOptions(), 'mutable');
-      expect(args).toEqual(['exec', '--sandbox', 'workspace-write', '-C', '/tmp/repo', 'fix tests']);
+      expect(args).toEqual(['exec', '--json', '--sandbox', 'workspace-write', '-C', '/tmp/repo', 'fix tests']);
+    });
+
+    it('read-only args have the expected shape (with model)', () => {
+      const opts = makeOptions({ model: 'o3' });
+      const args = adapter.buildArgs('analyze code', 'sys', opts, 'read-only');
+      expect(args).toEqual(['exec', '--json', '--model', 'o3', '--sandbox', 'read-only', '-C', '/tmp/repo', 'analyze code']);
+    });
+
+    describe('session resume', () => {
+      it('uses the `exec resume <id>` subcommand when sessionId is set', () => {
+        const opts = makeOptions({ sessionId: 'thread-123' });
+        const args = adapter.buildArgs('continue work', 'sys', opts, 'read-only');
+        expect(args[0]).toBe('exec');
+        expect(args[1]).toBe('resume');
+        // session id precedes the prompt (the final positional)
+        const idIdx = args.indexOf('thread-123');
+        expect(idIdx).toBeGreaterThanOrEqual(0);
+        expect(idIdx).toBeLessThan(args.length - 1);
+        expect(args[args.length - 1]).toBe('continue work');
+      });
+
+      it('does not use resume when no sessionId is set', () => {
+        const args = adapter.buildArgs('fresh start', 'sys', makeOptions(), 'read-only');
+        expect(args).not.toContain('resume');
+      });
+
+      it('resume args have the expected shape (with model)', () => {
+        const opts = makeOptions({ sessionId: 'thread-abc', model: 'o3' });
+        const args = adapter.buildArgs('keep going', 'sys', opts, 'read-only');
+        expect(args).toEqual([
+          'exec', 'resume', '--json', '--model', 'o3', '--sandbox', 'read-only', '-C', '/tmp/repo', 'thread-abc', 'keep going',
+        ]);
+      });
+    });
+  });
+
+  describe('unwrapOutput (session id + agent text from JSONL)', () => {
+    // Expose the protected method for testing.
+    class TestableCodexAdapter extends CodexAdapter {
+      public unwrap(stdout: string): { text: string; sessionId?: string } {
+        return this.unwrapOutput(stdout);
+      }
+    }
+    const testable = new TestableCodexAdapter();
+
+    const sampleStream = [
+      '{"type":"thread.started","thread_id":"019f14ff-e04a-7eb3-a79d-e1aa5f62abb5"}',
+      '{"type":"turn.started"}',
+      '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"<<<AGENT_RESULT\\nhi\\nAGENT_RESULT>>>"}}',
+      '{"type":"turn.completed","usage":{"input_tokens":1}}',
+    ].join('\n');
+
+    it('extracts thread_id as the session id', () => {
+      const { sessionId } = testable.unwrap(sampleStream);
+      expect(sessionId).toBe('019f14ff-e04a-7eb3-a79d-e1aa5f62abb5');
+    });
+
+    it('extracts agent_message text', () => {
+      const { text } = testable.unwrap(sampleStream);
+      expect(text).toContain('<<<AGENT_RESULT');
+      expect(text).toContain('hi');
+    });
+
+    it('concatenates multiple agent_message items', () => {
+      const stream = [
+        '{"type":"item.completed","item":{"type":"agent_message","text":"part one"}}',
+        '{"type":"item.completed","item":{"type":"agent_message","text":"part two"}}',
+      ].join('\n');
+      expect(testable.unwrap(stream).text).toBe('part one\npart two');
+    });
+
+    it('falls back to raw stdout when no events parse', () => {
+      const raw = 'not json at all';
+      const { text, sessionId } = testable.unwrap(raw);
+      expect(text).toBe(raw);
+      expect(sessionId).toBeUndefined();
+    });
+
+    it('handles empty stdout', () => {
+      expect(testable.unwrap('')).toEqual({ text: '' });
     });
   });
 

@@ -25,48 +25,52 @@ describe('JunieAdapter', () => {
   });
 
   describe('buildArgs', () => {
-    it('passes the prompt as a positional argument for headless mode', () => {
+    it('uses headless JSON output mode with the prompt as a positional', () => {
       const args = adapter.buildArgs('do stuff', 'system prompt', makeOptions(), 'read-only');
-      expect(args).toContain('do stuff');
+      const idx = args.indexOf('--output-format');
+      expect(idx).toBeGreaterThanOrEqual(0);
+      expect(args[idx + 1]).toBe('json');
+      expect(args[args.length - 1]).toBe('do stuff');
       // Positional prompt, not --prompt flag (which is interactive-oriented)
       expect(args).not.toContain('--prompt');
     });
 
     describe('permission mapping', () => {
       // Junie headless mode is inherently autonomous — there is no CLI flag
-      // to toggle autonomy level. `--brave` is an interactive-only feature
-      // (slash command / Ctrl+B), not a CLI flag. Both mutable and read-only
-      // agents produce the same CLI invocation; read-only is a soft constraint
-      // enforced via the AGENTS.md instruction file.
+      // to toggle autonomy level. Both mutable and read-only agents produce the
+      // same invocation; read-only is a soft constraint via the AGENTS.md file.
+      it('uses the same headless invocation regardless of policy', () => {
+        const ro = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'scout' }), 'read-only');
+        const mut = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'implementer' }), 'mutable');
+        expect(ro).toEqual(mut);
+      });
+    });
 
-      it('uses plain headless invocation for mutable (implementer) policy', () => {
-        const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'implementer' }), 'mutable');
-        expect(args).toEqual(['do stuff']);
+    describe('model passthrough', () => {
+      it('adds --model when options.model is set', () => {
+        const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ model: 'gpt-5' }), 'read-only');
+        const idx = args.indexOf('--model');
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(args[idx + 1]).toBe('gpt-5');
       });
 
-      it('uses plain headless invocation for mutable (retrospective) policy', () => {
-        const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'retrospective' }), 'mutable');
-        expect(args).toEqual(['do stuff']);
+      it('does not add --model when options.model is not set', () => {
+        const args = adapter.buildArgs('do stuff', 'sys', makeOptions(), 'read-only');
+        expect(args).not.toContain('--model');
+      });
+    });
+
+    describe('session resume', () => {
+      it('adds --session-id when options.sessionId is set', () => {
+        const args = adapter.buildArgs('continue', 'sys', makeOptions({ sessionId: 'session-abc' }), 'read-only');
+        const idx = args.indexOf('--session-id');
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(args[idx + 1]).toBe('session-abc');
       });
 
-      it('uses plain headless invocation for read-only (scout) policy', () => {
-        const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'scout' }), 'read-only');
-        expect(args).toEqual(['do stuff']);
-      });
-
-      it('uses plain headless invocation for read-only (verifier) policy', () => {
-        const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'verifier' }), 'read-only');
-        expect(args).toEqual(['do stuff']);
-      });
-
-      it('uses plain headless invocation for read-only (reviewer) policy', () => {
-        const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'reviewer' }), 'read-only');
-        expect(args).toEqual(['do stuff']);
-      });
-
-      it('uses plain headless invocation for read-only (closer) policy', () => {
-        const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'closer' }), 'read-only');
-        expect(args).toEqual(['do stuff']);
+      it('does not add --session-id when no sessionId is set', () => {
+        const args = adapter.buildArgs('fresh', 'sys', makeOptions(), 'read-only');
+        expect(args).not.toContain('--session-id');
       });
     });
 
@@ -84,21 +88,39 @@ describe('JunieAdapter', () => {
       }
     });
 
-    it('read-only args contain only the positional prompt (no flags)', () => {
+    it('read-only args have the expected shape (no model/session)', () => {
       const args = adapter.buildArgs('analyze code', 'sys', makeOptions(), 'read-only');
-      expect(args).toEqual(['analyze code']);
+      expect(args).toEqual(['--output-format', 'json', 'analyze code']);
     });
 
-    it('mutable args contain only the positional prompt (headless mode is autonomous)', () => {
-      const args = adapter.buildArgs('fix tests', 'sys', makeOptions(), 'mutable');
-      expect(args).toEqual(['fix tests']);
+    it('model + session args have the expected shape', () => {
+      const opts = makeOptions({ model: 'gpt-5', sessionId: 'session-xyz' });
+      const args = adapter.buildArgs('keep going', 'sys', opts, 'mutable');
+      expect(args).toEqual([
+        '--output-format', 'json', '--model', 'gpt-5', '--session-id', 'session-xyz', 'keep going',
+      ]);
     });
+  });
 
-    it('never passes --brave (interactive-only feature, not a CLI flag)', () => {
-      for (const policy of ['read-only', 'mutable'] as WorkspacePolicy[]) {
-        const args = adapter.buildArgs('task', 'sys', makeOptions(), policy);
-        expect(args).not.toContain('--brave');
+  describe('unwrapOutput (camelCase sessionId + result)', () => {
+    class TestableJunieAdapter extends JunieAdapter {
+      public unwrap(stdout: string): { text: string; sessionId?: string } {
+        return this.unwrapOutput(stdout);
       }
+    }
+    const testable = new TestableJunieAdapter();
+
+    it('extracts sessionId and result from the JSON envelope', () => {
+      const out = JSON.stringify({ sessionId: 'session-123', taskName: 't', result: '<<<AGENT_RESULT ok AGENT_RESULT>>>' });
+      const { text, sessionId } = testable.unwrap(out);
+      expect(sessionId).toBe('session-123');
+      expect(text).toContain('AGENT_RESULT');
+    });
+
+    it('falls back to raw stdout when not JSON', () => {
+      const { text, sessionId } = testable.unwrap('plain output');
+      expect(text).toBe('plain output');
+      expect(sessionId).toBeUndefined();
     });
   });
 

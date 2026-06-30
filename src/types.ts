@@ -112,7 +112,17 @@ export const REVIEWER_SOFT_CATEGORIES = ['test-sufficiency', 'pattern-fit'] as c
 export type PipelineMode = 'attended' | 'unattended';
 
 /** Available runtime adapter names for agent execution. */
-export type RuntimeName = 'pi' | 'claude-code' | 'junie' | 'codex' | 'droid';
+export type RuntimeName =
+  | 'pi'
+  | 'claude-sdk'
+  | 'claude-code'
+  | 'junie'
+  | 'codex'
+  | 'droid'
+  | 'cursor'
+  | 'gemini'
+  | 'gemini-sdk'
+  | 'openai-sdk';
 
 export type PipelineProfile = 'tiny' | 'standard';
 
@@ -172,6 +182,16 @@ export interface PipelineConfig {
    * pre-built `notifier` is supplied.
    */
   renderer?: 'structured' | 'tui';
+  /** Per-phase runtime overrides from CLI flags. */
+  phaseRuntimeOverrides?: Partial<Record<string, RuntimeName>>;
+  /** Per-phase runtime config from config.json `phaseRuntimes`. */
+  phaseRuntimes?: Record<string, { runtime: string; model?: string }>;
+  /** Pipeline execution mode: 'native' (single runtime) or 'multi' (per-phase dispatch). */
+  pipelineMode?: 'native' | 'multi';
+  /** Opt-in MCP servers (`.mcp.json` shape) exposed to spawned agents that support them. */
+  agentMcpServers?: Record<string, unknown>;
+  /** Runtime pool for multi-runtime dispatch (managed by pipeline). */
+  runtimePool?: import('./agent/runtime-pool.js').RuntimePool;
 }
 
 export type EvidenceStrategy = 'ui-screenshot' | 'scenario-script' | 'test-output';
@@ -329,12 +349,18 @@ export interface SpawnAgentOptions {
   eventAppender?: import('./events/appender.js').EventAppender;
   /** Current pipeline phase (used for trace events). */
   phase?: PipelinePhase;
+  /** Session ID for resumption (SDK message file path or CLI session ID). */
+  sessionId?: string;
+  /** Opt-in MCP servers (`.mcp.json` mcpServers shape) to expose to the agent CLI. */
+  mcpServers?: Record<string, unknown>;
 }
 
 export interface SpawnAgentResult {
   raw: string;
   result: AgentResult;
   durationMs: number;
+  /** Session identifier for resumption (SDK message file path or CLI session ID). */
+  sessionId?: string;
 }
 
 // --- Standalone CLI ---

@@ -114,6 +114,15 @@ export function applyEvent(state: PipelineState | null, event: PipelineEvent): P
       return updated;
     }
 
+    case 'phase_session': {
+      const s = ensureState(state, event);
+      const updated = cloneState(s);
+      if (!updated.sessionIds) updated.sessionIds = {};
+      updated.sessionIds[event.runtime] = event.sessionId;
+      updated.lastSequence = event.sequence;
+      return updated;
+    }
+
     case 'status_changed': {
       const s = ensureState(state, event);
       const updated = cloneState(s);

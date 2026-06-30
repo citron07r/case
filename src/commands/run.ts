@@ -2,11 +2,12 @@ import { parseArgs } from 'node:util';
 import { buildPipelineConfig } from '../config.js';
 import { runPipeline } from '../pipeline.js';
 import { runCliOrchestrator } from '../entry/cli-orchestrator.js';
-import { startOrchestratorSession } from '../agent/orchestrator-session.js';
+import { runPipelineIsolated } from '../worktree/isolation.js';
 import { createLogger } from '../util/logger.js';
 import { resolvePackageRoot } from '../paths.js';
 import type { PipelineMode, RuntimeName } from '../types.js';
 import { isValidRuntimeName, RUNTIME_NAMES } from '../agent/adapters/registry.js';
+import type { PipelineExecutionMode, OverridablePhase } from '../agent/phase-runtime-resolver.js';
 
 const log = createLogger();
 
@@ -36,6 +37,12 @@ export async function handler(argv: string[]): Promise<number> {
       'dry-run': { type: 'boolean' },
       fresh: { type: 'boolean' },
       tui: { type: 'boolean' },
+      'scout-runtime': { type: 'string' },
+      'implement-runtime': { type: 'string' },
+      'verify-runtime': { type: 'string' },
+      'review-runtime': { type: 'string' },
+      'pipeline-mode': { type: 'string' },
+      isolated: { type: 'boolean' },
     },
     allowPositionals: true,
     strict: false,
@@ -51,6 +58,10 @@ export async function handler(argv: string[]): Promise<number> {
     const caseRoot = resolvePackageRoot();
 
     try {
+      // Imported lazily: the orchestrator session pulls in `pi-coding-agent`,
+      // which the non-interactive run path (the common case, incl. --runtime
+      // claude-sdk) should not need to load.
+      const { startOrchestratorSession } = await import('../agent/orchestrator-session.js');
       await startOrchestratorSession({
         caseRoot,
         argument: argument || undefined,
@@ -82,6 +93,12 @@ export async function handler(argv: string[]): Promise<number> {
   const runtimeName = resolveRuntimeFlag(values.runtime as string | undefined);
   if (runtimeName === false) return 1;
 
+  const phaseRuntimeOverrides = resolvePhaseRuntimeFlags(values);
+  if (phaseRuntimeOverrides === false) return 1;
+
+  const pipelineMode = resolvePipelineModeFlag(values['pipeline-mode'] as string | undefined);
+  if (pipelineMode === false) return 1;
+
   const caseRoot = resolvePackageRoot();
 
   // Suppress structured JSON logs for interactive CLI use
@@ -96,6 +113,9 @@ export async function handler(argv: string[]): Promise<number> {
       caseRoot,
       renderer: values.tui ? 'tui' : undefined,
       runtimeName: runtimeName ?? undefined,
+      phaseRuntimeOverrides: phaseRuntimeOverrides ?? undefined,
+      pipelineMode: pipelineMode ?? undefined,
+      isolated: (values.isolated as boolean) ?? false,
     });
     return 0;
   } catch (err) {
@@ -122,6 +142,12 @@ Options:
   --dry-run               Validate without spawning agents
   --fresh                 Ignore existing task state and start clean
   --tui                   Launch full-screen TUI mode
+  --scout-runtime <name>      Override runtime for the scout phase
+  --implement-runtime <name>  Override runtime for the implement phase
+  --verify-runtime <name>     Override runtime for the verify phase
+  --review-runtime <name>     Override runtime for the review phase
+  --pipeline-mode <mode>      "native" (single runtime) or "multi" (per-phase dispatch)
+  --isolated                  Run the pipeline in a dedicated git worktree (concurrent-safe)
   --help, -h              Show this help
 `;
   process.stdout.write(text);
@@ -143,19 +169,31 @@ async function runTaskFlow(values: Record<string, unknown>): Promise<number> {
   const runtimeName = resolveRuntimeFlag(values.runtime as string | undefined);
   if (runtimeName === false) return 1;
 
+  const phaseRuntimeOverrides = resolvePhaseRuntimeFlags(values);
+  if (phaseRuntimeOverrides === false) return 1;
+
+  const pipelineMode = resolvePipelineModeFlag(values['pipeline-mode'] as string | undefined);
+  if (pipelineMode === false) return 1;
+
   try {
     const config = await buildPipelineConfig({
       taskJsonPath: taskPath,
       mode,
       dryRun: values['dry-run'] as boolean | undefined,
       runtimeName: runtimeName ?? undefined,
+      phaseRuntimeOverrides: phaseRuntimeOverrides ?? undefined,
+      pipelineMode: pipelineMode ?? undefined,
     });
 
     if (values.tui) {
       config.renderer = 'tui';
     }
 
-    await runPipeline(config);
+    if ((values.isolated as boolean) ?? false) {
+      await runPipelineIsolated(config, { repoPath: config.repoPath, renderer: config.renderer });
+    } else {
+      await runPipeline(config);
+    }
     return 0;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -173,6 +211,45 @@ function resolveRuntimeFlag(raw: string | undefined): RuntimeName | null | false
   if (!raw) return null;
   if (!isValidRuntimeName(raw)) {
     process.stderr.write(`Error: --runtime must be one of: ${RUNTIME_NAMES.join(', ')}\n`);
+    return false;
+  }
+  return raw;
+}
+
+/**
+ * Validate per-phase runtime override flags.
+ * Returns the overrides map, null if none provided, or false on validation error.
+ */
+function resolvePhaseRuntimeFlags(
+  values: Record<string, unknown>,
+): Partial<Record<OverridablePhase, RuntimeName>> | null | false {
+  const phases: OverridablePhase[] = ['scout', 'implement', 'verify', 'review'];
+  const overrides: Partial<Record<OverridablePhase, RuntimeName>> = {};
+  let hasAny = false;
+
+  for (const phase of phases) {
+    const raw = values[`${phase}-runtime`] as string | undefined;
+    if (raw) {
+      if (!isValidRuntimeName(raw)) {
+        process.stderr.write(`Error: --${phase}-runtime must be one of: ${RUNTIME_NAMES.join(', ')}\n`);
+        return false;
+      }
+      overrides[phase] = raw;
+      hasAny = true;
+    }
+  }
+
+  return hasAny ? overrides : null;
+}
+
+/**
+ * Validate the --pipeline-mode flag value.
+ * Returns the validated mode, null if not provided, or false on validation error.
+ */
+function resolvePipelineModeFlag(raw: string | undefined): PipelineExecutionMode | null | false {
+  if (!raw) return null;
+  if (raw !== 'native' && raw !== 'multi') {
+    process.stderr.write('Error: --pipeline-mode must be "native" or "multi"\n');
     return false;
   }
   return raw;

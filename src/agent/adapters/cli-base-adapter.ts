@@ -27,6 +27,120 @@ export function policyForAgent(agentName: string): WorkspacePolicy {
 }
 
 /**
+ * Extract a session ID from CLI JSON output.
+ *
+ * Claude Code with `--output-format json` emits a JSON object (or
+ * newline-delimited JSON objects) that may contain a `session_id` field.
+ * This function attempts multiple parsing strategies:
+ *
+ *  1. Parse the entire stdout as a single JSON object
+ *  2. Parse the last non-empty line as JSON (streaming NDJSON)
+ *  3. Regex extraction as a fallback
+ *
+ * Returns the session_id string if found, or undefined.
+ */
+export function extractSessionId(stdout: string): string | undefined {
+  if (!stdout) return undefined;
+
+  // Strategy 1: try parsing entire output as a single JSON object
+  try {
+    const parsed = JSON.parse(stdout);
+    if (parsed && typeof parsed.session_id === 'string' && parsed.session_id) {
+      return parsed.session_id;
+    }
+  } catch {
+    // Not a single JSON blob — try line-by-line
+  }
+
+  // Strategy 2: NDJSON — parse each line, take the last session_id found
+  const lines = stdout.split('\n').filter((l) => l.trim());
+  let lastSessionId: string | undefined;
+  for (const line of lines) {
+    try {
+      const parsed = JSON.parse(line);
+      if (parsed && typeof parsed.session_id === 'string' && parsed.session_id) {
+        lastSessionId = parsed.session_id;
+      }
+    } catch {
+      // Not JSON — skip
+    }
+  }
+  if (lastSessionId) return lastSessionId;
+
+  // Strategy 3: regex fallback for "session_id": "..." patterns
+  const match = stdout.match(/"session_id"\s*:\s*"([^"]+)"/);
+  return match?.[1] ?? undefined;
+}
+
+/**
+ * Result of unwrapping a CLI JSON envelope.
+ */
+export interface UnwrappedCliOutput {
+  /** The assistant's text content (unwrapped from JSON `result` field, or raw stdout as fallback). */
+  text: string;
+  /** Session ID extracted from the envelope, if present. */
+  sessionId?: string;
+}
+
+/**
+ * Unwrap structured JSON output from a CLI adapter.
+ *
+ * Claude Code with `--output-format json` emits a JSON envelope:
+ * ```json
+ * {"type":"result","result":"<assistant text>","session_id":"..."}
+ * ```
+ *
+ * The assistant text (which contains `<<<AGENT_RESULT ... AGENT_RESULT>>>`)
+ * is JSON-escaped inside the `result` string. This function extracts both
+ * the raw assistant text and the session ID from the envelope.
+ *
+ * Supports:
+ * - Single JSON object output
+ * - NDJSON (newline-delimited JSON) — takes the last line with a `result` field
+ *
+ * Falls back to returning raw stdout when the output isn't a parseable envelope.
+ */
+export function unwrapCliJsonOutput(stdout: string): UnwrappedCliOutput {
+  if (!stdout) return { text: stdout };
+
+  // Strategy 1: try parsing entire stdout as a single JSON object with a `result` field
+  try {
+    const parsed = JSON.parse(stdout);
+    if (parsed && typeof parsed.result === 'string') {
+      return {
+        text: parsed.result,
+        sessionId: typeof parsed.session_id === 'string' && parsed.session_id ? parsed.session_id : undefined,
+      };
+    }
+  } catch {
+    // Not a single JSON blob — try NDJSON
+  }
+
+  // Strategy 2: NDJSON — find the last line with a `result` field
+  const lines = stdout.split('\n').filter((l) => l.trim());
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const parsed = JSON.parse(lines[i]);
+      if (parsed && typeof parsed.result === 'string') {
+        return {
+          text: parsed.result,
+          sessionId: typeof parsed.session_id === 'string' && parsed.session_id ? parsed.session_id : undefined,
+        };
+      }
+    } catch {
+      // Not JSON — skip
+    }
+  }
+
+  // Fallback: return raw stdout, attempt regex session ID extraction
+  const match = stdout.match(/"session_id"\s*:\s*"([^"]+)"/);
+  return {
+    text: stdout,
+    sessionId: match?.[1],
+  };
+}
+
+/**
  * Abstract base class for CLI-subprocess-based runtime adapters.
  *
  * Handles the common lifecycle: load system prompt → write temporary
@@ -38,6 +152,13 @@ export function policyForAgent(agentName: string): WorkspacePolicy {
  */
 export abstract class CliRuntimeAdapter implements CaseAgentRuntime {
   protected activeProcess: ChildProcess | null = null;
+
+  /**
+   * When true, the subclass emits JSON output that may contain a session_id
+   * field. The base class will attempt to parse session IDs from stdout.
+   * Override in subclasses that use `--output-format json` (e.g. Claude Code).
+   */
+  readonly supportsJsonOutput: boolean = false;
 
   /** CLI binary name (e.g. 'claude', 'junie', 'codex', 'droid'). */
   abstract getCommand(): string;
@@ -59,6 +180,23 @@ export abstract class CliRuntimeAdapter implements CaseAgentRuntime {
   /** Optional extra environment variables for the subprocess. */
   buildEnv(_options: SpawnAgentOptions): Record<string, string> {
     return {};
+  }
+
+  /**
+   * Extract the assistant text and (optional) session ID from raw stdout.
+   *
+   * Default behavior:
+   *  - When `supportsJsonOutput` is true, unwrap the Claude-Code-style
+   *    `{ "result": "...", "session_id": "..." }` envelope (also handled by
+   *    Droid, whose `-o json` output uses the same shape).
+   *  - Otherwise, return stdout verbatim with no session ID.
+   *
+   * Subclasses whose JSON has a different shape (e.g. Codex's JSONL event
+   * stream with a nested `thread_id`) override this method.
+   */
+  protected unwrapOutput(stdout: string): { text: string; sessionId?: string } {
+    if (this.supportsJsonOutput) return unwrapCliJsonOutput(stdout);
+    return { text: stdout };
   }
 
   async spawn(options: SpawnAgentOptions): Promise<SpawnAgentResult> {
@@ -134,8 +272,16 @@ export abstract class CliRuntimeAdapter implements CaseAgentRuntime {
       });
 
       const durationMs = Date.now() - start;
-      const hasAgentResultDelimiter = stdout.includes('<<<AGENT_RESULT');
-      let result = parseAgentResult(stdout);
+
+      // When the adapter produces structured JSON output (e.g. Claude Code
+      // with --output-format json), unwrap the envelope so parseAgentResult
+      // sees the raw assistant text rather than the JSON-escaped envelope.
+      // Subclasses with a different JSON shape (e.g. Codex JSONL events)
+      // override `unwrapOutput` to extract text + session ID their own way.
+      const { text: outputText, sessionId } = this.unwrapOutput(stdout);
+
+      const hasAgentResultDelimiter = outputText.includes('<<<AGENT_RESULT');
+      let result = parseAgentResult(outputText);
 
       // Attach captured stderr to parse/agent failures to improve diagnostics
       // (auth failures and CLI crashes often surface on stderr only).
@@ -161,7 +307,7 @@ export abstract class CliRuntimeAdapter implements CaseAgentRuntime {
         status: result.status,
       });
 
-      return { raw: stdout, result, durationMs };
+      return { raw: stdout, result, durationMs, sessionId };
     } catch (err) {
       const durationMs = Date.now() - start;
       const errorMsg = err instanceof Error ? err.message : String(err);

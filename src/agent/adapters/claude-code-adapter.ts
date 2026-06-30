@@ -17,9 +17,19 @@ import type { WorkspacePolicy } from '../runtime.js';
  * by the base class), not via a CLI flag — `claude` inherits cwd from
  * the spawned process.
  *
+ * Session continuity: when `options.sessionId` is set, passes `--resume`
+ * to continue a previous conversation. Output uses `--output-format json`
+ * so the adapter can capture the session ID from structured output.
+ *
+ * Model passthrough: when `options.model` is set, passes `--model` to
+ * select a specific model for this invocation.
+ *
  * Authentication relies on the user's existing Claude Code OAuth session.
  */
 export class ClaudeCodeAdapter extends CliRuntimeAdapter {
+  /** Enable JSON output parsing for session ID extraction. */
+  override readonly supportsJsonOutput = true;
+
   getCommand(): string {
     return 'claude';
   }
@@ -32,15 +42,37 @@ export class ClaudeCodeAdapter extends CliRuntimeAdapter {
   ): string[] {
     const args: string[] = [
       '--print',
-      '--output-format', 'text',
+      '--output-format', 'json',
       '--system-prompt', systemPrompt,
     ];
+
+    // Model passthrough
+    if (options.model) {
+      args.push('--model', options.model);
+    }
+
+    // Session resumption
+    if (options.sessionId) {
+      args.push('--resume', options.sessionId);
+    }
+
+    // Opt-in MCP servers (e.g. RepoPromptCE) — passed inline as JSON so no temp
+    // file is needed. `--strict-mcp-config` ignores any ambient project config.
+    const mcpServerNames = options.mcpServers ? Object.keys(options.mcpServers) : [];
+    if (mcpServerNames.length > 0) {
+      args.push('--mcp-config', JSON.stringify({ mcpServers: options.mcpServers }), '--strict-mcp-config');
+    }
 
     if (policy === 'mutable') {
       args.push('--dangerously-skip-permissions');
     } else {
-      // Read-only agents: restrict to non-mutating tools
-      args.push('--allowedTools', 'Read,Bash');
+      // Read-only agents: restrict to non-mutating tools. When MCP servers are
+      // configured, allow them too (server-level: `mcp__<name>`). NOTE this is
+      // coarse — it permits a server's write tools as well; read-only intent is
+      // a soft constraint via the agent prompt, and CASE only configures
+      // trusted servers via `agentMcpServers`.
+      const allowed = ['Read', 'Bash', ...mcpServerNames.map((name) => `mcp__${name}`)];
+      args.push('--allowedTools', allowed.join(','));
     }
 
     // The task prompt is the positional argument.

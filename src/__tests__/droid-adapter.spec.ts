@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'bun:test';
 import { DroidAdapter } from '../agent/adapters/droid-adapter.js';
 import type { SpawnAgentOptions } from '../types.js';
-import type { WorkspacePolicy } from '../agent/runtime.js';
 
 function makeOptions(overrides: Partial<SpawnAgentOptions> = {}): SpawnAgentOptions {
   return {
@@ -30,11 +29,11 @@ describe('DroidAdapter', () => {
       expect(args[0]).toBe('exec');
     });
 
-    it('includes -o text for text output format', () => {
+    it('includes -o json for parseable output (session id + final message)', () => {
       const args = adapter.buildArgs('do stuff', 'system prompt', makeOptions(), 'read-only');
       const idx = args.indexOf('-o');
       expect(idx).toBeGreaterThanOrEqual(0);
-      expect(args[idx + 1]).toBe('text');
+      expect(args[idx + 1]).toBe('json');
     });
 
     it('includes --append-system-prompt with the system prompt content', () => {
@@ -107,7 +106,7 @@ describe('DroidAdapter', () => {
     it('read-only args have the expected shape', () => {
       const args = adapter.buildArgs('analyze code', 'sys', makeOptions(), 'read-only');
       expect(args).toEqual([
-        'exec', '-o', 'text',
+        'exec', '-o', 'json',
         '--append-system-prompt', 'sys',
         '--cwd', '/tmp/repo',
         'analyze code',
@@ -117,12 +116,54 @@ describe('DroidAdapter', () => {
     it('mutable args have the expected shape', () => {
       const args = adapter.buildArgs('fix tests', 'sys', makeOptions(), 'mutable');
       expect(args).toEqual([
-        'exec', '-o', 'text',
+        'exec', '-o', 'json',
         '--auto', 'high',
         '--append-system-prompt', 'sys',
         '--cwd', '/tmp/repo',
         'fix tests',
       ]);
+    });
+
+    describe('model passthrough', () => {
+      it('adds -m when options.model is set', () => {
+        const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ model: 'claude-opus-4-8' }), 'read-only');
+        const idx = args.indexOf('-m');
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(args[idx + 1]).toBe('claude-opus-4-8');
+      });
+
+      it('does not add -m when options.model is not set', () => {
+        const args = adapter.buildArgs('do stuff', 'sys', makeOptions(), 'read-only');
+        expect(args).not.toContain('-m');
+      });
+    });
+
+    describe('session resume', () => {
+      it('adds -s with the session id when options.sessionId is set', () => {
+        const args = adapter.buildArgs('continue', 'sys', makeOptions({ sessionId: 'sess-123' }), 'read-only');
+        const idx = args.indexOf('-s');
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(args[idx + 1]).toBe('sess-123');
+      });
+
+      it('does not add -s when no sessionId is set', () => {
+        const args = adapter.buildArgs('fresh', 'sys', makeOptions(), 'read-only');
+        expect(args).not.toContain('-s');
+      });
+
+      it('resume + model args have the expected shape', () => {
+        const opts = makeOptions({ sessionId: 'sess-abc', model: 'claude-opus-4-8' });
+        const args = adapter.buildArgs('keep going', 'sys', opts, 'mutable');
+        expect(args).toEqual([
+          'exec', '-o', 'json',
+          '-m', 'claude-opus-4-8',
+          '--auto', 'high',
+          '-s', 'sess-abc',
+          '--append-system-prompt', 'sys',
+          '--cwd', '/tmp/repo',
+          'keep going',
+        ]);
+      });
     });
   });
 

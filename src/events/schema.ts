@@ -1,4 +1,4 @@
-import type { AgentName, AgentResult, PipelinePhase, PipelineProfile, RubricCategory, TaskStatus } from '../types.js';
+import type { AgentName, AgentResult, PipelinePhase, PipelineProfile, RuntimeName, RubricCategory, TaskStatus } from '../types.js';
 import type { PlanArtifact } from './plan.js';
 
 export interface EventMeta {
@@ -79,6 +79,12 @@ export type PipelineEvent =
       patternCount: number;
       /** Wall-clock duration of the scout dispatch, in ms. */
       durationMs: number;
+    })
+  | (EventMeta & {
+      event: 'phase_session';
+      phase: PipelinePhase;
+      runtime: RuntimeName;
+      sessionId: string;
     })
   | (EventMeta & {
       event: 'status_changed';

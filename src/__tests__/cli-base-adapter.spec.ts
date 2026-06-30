@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, afterAll, mock, spyOn } from 'bun:test';
+import { describe, it, expect, beforeEach, afterAll } from 'bun:test';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { CliRuntimeAdapter, policyForAgent } from '../agent/adapters/cli-base-adapter.js';
+import { CliRuntimeAdapter, policyForAgent, extractSessionId, unwrapCliJsonOutput } from '../agent/adapters/cli-base-adapter.js';
 import type { SpawnAgentOptions } from '../types.js';
 import type { WorkspacePolicy } from '../agent/runtime.js';
 
@@ -305,5 +305,310 @@ describe('CliRuntimeAdapter', () => {
       expect(content).toContain('---');
       expect(content).toContain('## Task');
     });
+  });
+
+  describe('supportsJsonOutput', () => {
+    it('defaults to false in base class', () => {
+      const adapter = new TestCliAdapter();
+      expect(adapter.supportsJsonOutput).toBe(false);
+    });
+
+    it('can be overridden by subclass', () => {
+      class JsonAdapter extends CliRuntimeAdapter {
+        override readonly supportsJsonOutput = true;
+        getCommand(): string { return 'echo'; }
+        buildArgs(): string[] { return ['{}']; }
+      }
+      const adapter = new JsonAdapter();
+      expect(adapter.supportsJsonOutput).toBe(true);
+    });
+  });
+
+  describe('spawn with supportsJsonOutput (JSON envelope unwrapping)', () => {
+    it('unwraps JSON envelope and parses AGENT_RESULT from result field', async () => {
+      const agentResultJson = JSON.stringify({
+        status: 'completed',
+        summary: 'Scout analysis done',
+        artifacts: { commit: null, filesChanged: ['src/main.ts'], testsPassed: true },
+        error: null,
+      });
+      const assistantText = `I analyzed the codebase.\n\n<<<AGENT_RESULT\n${agentResultJson}\nAGENT_RESULT>>>`;
+      const envelope = JSON.stringify({
+        type: 'result',
+        session_id: 'cc-session-abc-123',
+        result: assistantText,
+        cost_usd: 0.05,
+      });
+
+      class JsonEnvelopeAdapter extends CliRuntimeAdapter {
+        override readonly supportsJsonOutput = true;
+        getCommand(): string { return 'bash'; }
+        buildArgs(): string[] {
+          // printf to avoid echo interpretation of escape sequences
+          return ['-c', `printf '%s' ${JSON.stringify(envelope)}`];
+        }
+      }
+
+      const adapter = new JsonEnvelopeAdapter();
+      const result = await adapter.spawn(makeOptions());
+
+      expect(result.result.status).toBe('completed');
+      expect(result.result.summary).toBe('Scout analysis done');
+      expect(result.result.artifacts.filesChanged).toEqual(['src/main.ts']);
+      expect(result.sessionId).toBe('cc-session-abc-123');
+      // raw should contain the original JSON envelope
+      expect(result.raw).toContain('cc-session-abc-123');
+    });
+
+    it('handles NDJSON streaming output with final result envelope', async () => {
+      const agentResultJson = JSON.stringify({
+        status: 'completed',
+        summary: 'Done',
+        artifacts: {},
+        error: null,
+      });
+      const assistantText = `<<<AGENT_RESULT\n${agentResultJson}\nAGENT_RESULT>>>`;
+      const line1 = JSON.stringify({ type: 'progress', content: 'thinking...' });
+      const line2 = JSON.stringify({ type: 'result', session_id: 'ndjson-session-456', result: assistantText });
+
+      class NdjsonAdapter extends CliRuntimeAdapter {
+        override readonly supportsJsonOutput = true;
+        getCommand(): string { return 'bash'; }
+        buildArgs(): string[] {
+          // Use echo to produce actual newline-separated lines
+          return ['-c', `echo '${line1.replace(/'/g, "'\\''")}'; echo '${line2.replace(/'/g, "'\\''")}'`];
+        }
+      }
+
+      const adapter = new NdjsonAdapter();
+      const result = await adapter.spawn(makeOptions());
+
+      expect(result.result.status).toBe('completed');
+      expect(result.result.summary).toBe('Done');
+      expect(result.sessionId).toBe('ndjson-session-456');
+    });
+
+    it('falls back to raw stdout parsing when JSON has no result field', async () => {
+      class NoResultFieldAdapter extends CliRuntimeAdapter {
+        override readonly supportsJsonOutput = true;
+        getCommand(): string { return 'bash'; }
+        buildArgs(): string[] {
+          // Output is not a JSON envelope (no `result` field) — just raw text with AGENT_RESULT
+          return ['-c', `printf '<<<AGENT_RESULT\n{"status":"completed","summary":"fallback","artifacts":{},"error":null}\nAGENT_RESULT>>>'`];
+        }
+      }
+
+      const adapter = new NoResultFieldAdapter();
+      const result = await adapter.spawn(makeOptions());
+
+      // Falls back to raw stdout since no JSON envelope with `result` field
+      expect(result.result.status).toBe('completed');
+      expect(result.result.summary).toBe('fallback');
+    });
+
+    it('text-output adapters still parse AGENT_RESULT directly from stdout', async () => {
+      // Verify backward compatibility: text-output adapters (supportsJsonOutput=false)
+      // pass stdout directly to parseAgentResult without any envelope unwrapping
+      class TextAdapter extends CliRuntimeAdapter {
+        override readonly supportsJsonOutput = false;
+        getCommand(): string { return 'bash'; }
+        buildArgs(): string[] {
+          return ['-c', 'printf \'<<<AGENT_RESULT\n{"status":"completed","summary":"text mode","artifacts":{},"error":null}\nAGENT_RESULT>>>\''];
+        }
+      }
+
+      const adapter = new TextAdapter();
+      const result = await adapter.spawn(makeOptions());
+
+      expect(result.result.status).toBe('completed');
+      expect(result.result.summary).toBe('text mode');
+      expect(result.sessionId).toBeUndefined();
+    });
+  });
+});
+
+describe('extractSessionId', () => {
+  it('returns undefined for empty string', () => {
+    expect(extractSessionId('')).toBeUndefined();
+  });
+
+  it('returns undefined for non-JSON text', () => {
+    expect(extractSessionId('hello world')).toBeUndefined();
+  });
+
+  it('extracts session_id from a single JSON object', () => {
+    const json = JSON.stringify({ session_id: 'abc-123', result: 'ok' });
+    expect(extractSessionId(json)).toBe('abc-123');
+  });
+
+  it('returns undefined when JSON has no session_id', () => {
+    const json = JSON.stringify({ result: 'ok', status: 'done' });
+    expect(extractSessionId(json)).toBeUndefined();
+  });
+
+  it('returns undefined when session_id is not a string', () => {
+    const json = JSON.stringify({ session_id: 123 });
+    expect(extractSessionId(json)).toBeUndefined();
+  });
+
+  it('returns undefined when session_id is empty string', () => {
+    const json = JSON.stringify({ session_id: '' });
+    expect(extractSessionId(json)).toBeUndefined();
+  });
+
+  it('extracts session_id from NDJSON (last object wins)', () => {
+    const lines = [
+      JSON.stringify({ type: 'start', session_id: 'first-id' }),
+      JSON.stringify({ type: 'progress', data: 'working...' }),
+      JSON.stringify({ type: 'end', session_id: 'final-id' }),
+    ].join('\n');
+    expect(extractSessionId(lines)).toBe('final-id');
+  });
+
+  it('handles mixed JSON and non-JSON lines', () => {
+    const output = [
+      'Starting agent...',
+      JSON.stringify({ session_id: 'found-it' }),
+      'Done.',
+    ].join('\n');
+    expect(extractSessionId(output)).toBe('found-it');
+  });
+
+  it('falls back to regex extraction', () => {
+    const output = 'Some text with "session_id": "regex-match" embedded';
+    expect(extractSessionId(output)).toBe('regex-match');
+  });
+
+  it('handles Claude Code JSON output format', () => {
+    // Simulates Claude Code --output-format json
+    const output = JSON.stringify({
+      type: 'result',
+      session_id: 'cc-session-uuid-456',
+      result: 'Analysis complete.',
+      cost_usd: 0.05,
+    });
+    expect(extractSessionId(output)).toBe('cc-session-uuid-456');
+  });
+
+  it('handles JSON with nested objects', () => {
+    const json = JSON.stringify({
+      session_id: 'top-level-id',
+      nested: { session_id: 'nested-id' },
+    });
+    // Should extract top-level session_id
+    expect(extractSessionId(json)).toBe('top-level-id');
+  });
+});
+
+describe('unwrapCliJsonOutput', () => {
+  it('returns raw text for empty string', () => {
+    const result = unwrapCliJsonOutput('');
+    expect(result.text).toBe('');
+    expect(result.sessionId).toBeUndefined();
+  });
+
+  it('returns raw text for non-JSON input', () => {
+    const result = unwrapCliJsonOutput('hello world');
+    expect(result.text).toBe('hello world');
+    expect(result.sessionId).toBeUndefined();
+  });
+
+  it('unwraps result field from single JSON object', () => {
+    const envelope = JSON.stringify({
+      type: 'result',
+      result: 'The assistant says hello.',
+      session_id: 'sess-123',
+    });
+    const result = unwrapCliJsonOutput(envelope);
+    expect(result.text).toBe('The assistant says hello.');
+    expect(result.sessionId).toBe('sess-123');
+  });
+
+  it('unwraps result field containing AGENT_RESULT delimiters', () => {
+    const agentResult = '<<<AGENT_RESULT\n{"status":"completed"}\nAGENT_RESULT>>>';
+    const envelope = JSON.stringify({
+      type: 'result',
+      result: agentResult,
+      session_id: 'sess-456',
+    });
+    const result = unwrapCliJsonOutput(envelope);
+    expect(result.text).toContain('<<<AGENT_RESULT');
+    expect(result.text).toContain('AGENT_RESULT>>>');
+    expect(result.sessionId).toBe('sess-456');
+  });
+
+  it('returns undefined sessionId when not present', () => {
+    const envelope = JSON.stringify({ type: 'result', result: 'text only' });
+    const result = unwrapCliJsonOutput(envelope);
+    expect(result.text).toBe('text only');
+    expect(result.sessionId).toBeUndefined();
+  });
+
+  it('returns undefined sessionId when session_id is empty string', () => {
+    const envelope = JSON.stringify({ type: 'result', result: 'text', session_id: '' });
+    const result = unwrapCliJsonOutput(envelope);
+    expect(result.text).toBe('text');
+    expect(result.sessionId).toBeUndefined();
+  });
+
+  it('returns raw text when JSON has no result field', () => {
+    const json = JSON.stringify({ type: 'status', session_id: 'sess-789' });
+    // No `result` field — falls through to NDJSON, then to fallback
+    const result = unwrapCliJsonOutput(json);
+    expect(result.text).toBe(json);
+    // Session ID should still be extracted via regex fallback
+    expect(result.sessionId).toBe('sess-789');
+  });
+
+  it('unwraps from NDJSON (last line with result field)', () => {
+    const lines = [
+      JSON.stringify({ type: 'progress', content: 'working...' }),
+      JSON.stringify({ type: 'result', result: 'final answer', session_id: 'ndjson-id' }),
+    ].join('\n');
+    const result = unwrapCliJsonOutput(lines);
+    expect(result.text).toBe('final answer');
+    expect(result.sessionId).toBe('ndjson-id');
+  });
+
+  it('handles NDJSON with multiple result lines (takes last)', () => {
+    const lines = [
+      JSON.stringify({ type: 'result', result: 'partial', session_id: 'first' }),
+      JSON.stringify({ type: 'progress', content: 'more work' }),
+      JSON.stringify({ type: 'result', result: 'complete', session_id: 'second' }),
+    ].join('\n');
+    const result = unwrapCliJsonOutput(lines);
+    expect(result.text).toBe('complete');
+    expect(result.sessionId).toBe('second');
+  });
+
+  it('handles mixed JSON and non-JSON lines', () => {
+    const lines = [
+      'Starting...',
+      JSON.stringify({ type: 'result', result: 'found it', session_id: 'mixed-id' }),
+      'Done.',
+    ].join('\n');
+    const result = unwrapCliJsonOutput(lines);
+    expect(result.text).toBe('found it');
+    expect(result.sessionId).toBe('mixed-id');
+  });
+
+  it('falls back to regex for session_id when no envelope found', () => {
+    const output = 'Some text with "session_id": "regex-found" embedded';
+    const result = unwrapCliJsonOutput(output);
+    expect(result.text).toBe(output); // raw text returned
+    expect(result.sessionId).toBe('regex-found');
+  });
+
+  it('preserves newlines and special characters in unwrapped result', () => {
+    const assistantText = 'Line 1\nLine 2\n<<<AGENT_RESULT\n{"status":"completed"}\nAGENT_RESULT>>>';
+    const envelope = JSON.stringify({
+      type: 'result',
+      result: assistantText,
+      session_id: 'special-chars',
+    });
+    const result = unwrapCliJsonOutput(envelope);
+    expect(result.text).toBe(assistantText);
+    expect(result.text).toContain('\n');
+    expect(result.sessionId).toBe('special-chars');
   });
 });

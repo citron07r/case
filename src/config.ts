@@ -3,6 +3,7 @@ import type { PipelineConfig, PipelineMode, ProjectEntry, RuntimeName } from './
 import { isEmbeddedPackageRoot, resolveDataDir, resolvePackageRoot } from './paths.js';
 import { configExists, readConfig } from './data-dir.js';
 import { isValidRuntimeName } from './agent/adapters/registry.js';
+import type { OverridablePhase, PipelineExecutionMode } from './agent/phase-runtime-resolver.js';
 
 interface ProjectsManifest {
   repos: ProjectEntry[];
@@ -104,6 +105,10 @@ export async function buildPipelineConfig(opts: {
   dryRun?: boolean;
   /** Explicit runtime name from CLI flag — overrides config default. */
   runtimeName?: RuntimeName;
+  /** Per-phase runtime overrides from CLI flags. */
+  phaseRuntimeOverrides?: Partial<Record<OverridablePhase, RuntimeName>>;
+  /** Pipeline execution mode: 'native' (single runtime) or 'multi' (per-phase dispatch). */
+  pipelineMode?: PipelineExecutionMode;
 }): Promise<PipelineConfig> {
   const taskJsonPath = resolve(opts.taskJsonPath);
   const raw = await Bun.file(taskJsonPath).text();
@@ -130,17 +135,23 @@ export async function buildPipelineConfig(opts: {
 
   // Runtime resolution: CLI flag > config.json defaultRuntime > undefined (pipeline default)
   let runtimeName: RuntimeName | undefined = opts.runtimeName;
-  if (!runtimeName) {
-    try {
-      if (configExists()) {
-        const cfg = readConfig();
-        if (cfg.defaultRuntime && isValidRuntimeName(cfg.defaultRuntime)) {
-          runtimeName = cfg.defaultRuntime as RuntimeName;
-        }
+  let phaseRuntimes: Record<string, { runtime: string; model?: string }> | undefined;
+  let agentMcpServers: Record<string, unknown> | undefined;
+  try {
+    if (configExists()) {
+      const cfg = readConfig();
+      if (!runtimeName && cfg.defaultRuntime && isValidRuntimeName(cfg.defaultRuntime)) {
+        runtimeName = cfg.defaultRuntime as RuntimeName;
       }
-    } catch {
-      // Config read failure — fall through to pipeline default
+      if (cfg.phaseRuntimes) {
+        phaseRuntimes = cfg.phaseRuntimes;
+      }
+      if (cfg.agentMcpServers) {
+        agentMcpServers = cfg.agentMcpServers;
+      }
     }
+  } catch {
+    // Config read failure — fall through to pipeline default
   }
 
   return {
@@ -155,5 +166,9 @@ export async function buildPipelineConfig(opts: {
     maxRetries: 1,
     dryRun: opts.dryRun ?? false,
     runtimeName,
+    phaseRuntimeOverrides: opts.phaseRuntimeOverrides,
+    phaseRuntimes,
+    agentMcpServers,
+    pipelineMode: opts.pipelineMode,
   };
 }

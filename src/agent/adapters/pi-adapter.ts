@@ -1,5 +1,6 @@
-import { Agent } from '@mariozechner/pi-agent-core';
+import { Agent, type AgentMessage } from '@mariozechner/pi-agent-core';
 import { streamSimple } from '@mariozechner/pi-ai';
+import { saveMessages, loadMessages } from './sdk-message-store.js';
 import {
   AuthStorage,
   ModelRegistry,
@@ -51,16 +52,27 @@ export class PiRuntimeAdapter implements CaseAgentRuntime {
       );
     }
 
+    // Session continuity: when resuming, reload the persisted transcript so the
+    // agent continues the prior conversation rather than starting fresh.
+    let priorMessages: AgentMessage[] = [];
+    if (options.sessionId) {
+      priorMessages = await loadMessages<AgentMessage>(options.sessionId);
+    }
+
     log.info('spawning agent', {
       agent: options.agentName,
       cwd: options.cwd,
       provider: modelConfig.provider,
       model: modelConfig.model,
       timeout,
+      resuming: priorMessages.length > 0,
     });
 
     const agent = new Agent({
-      initialState: { systemPrompt, model, tools },
+      initialState:
+        priorMessages.length > 0
+          ? { systemPrompt, model, tools, messages: priorMessages }
+          : { systemPrompt, model, tools },
       streamFn: streamSimple,
     });
     this.activeAgent = agent;
@@ -153,9 +165,20 @@ export class PiRuntimeAdapter implements CaseAgentRuntime {
       const durationMs = Date.now() - start;
 
       const result = parseAgentResult(responseText);
+
+      // Persist the transcript for session continuity. The returned path acts
+      // as the session ID (mirrors the SDK adapters). Best-effort: a failure to
+      // persist must not fail the phase — the next phase just starts fresh.
+      let sessionId: string | undefined;
+      try {
+        sessionId = await saveMessages<AgentMessage>(options.dataDir, 'pi', agent.state.messages);
+      } catch (err) {
+        log.error('Failed to persist PI messages', { error: err instanceof Error ? err.message : String(err) });
+      }
+
       log.info('agent completed', { agent: options.agentName, durationMs, status: result.status });
 
-      return { raw: responseText, result, durationMs };
+      return { raw: responseText, result, durationMs, sessionId };
     } catch (err) {
       clearTimeout(timer);
       this.activeAgent = null;

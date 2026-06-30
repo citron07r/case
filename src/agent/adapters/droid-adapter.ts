@@ -16,13 +16,25 @@ import type { WorkspacePolicy } from '../runtime.js';
  *
  * The working directory is set via `--cwd` flag.
  * The system prompt is injected via `--append-system-prompt`.
- * Output format is set to text via `-o text`.
+ * Output format is set to JSON via `-o json` so the adapter can capture the
+ * `session_id` and the agent's final message (Droid's JSON envelope uses the
+ * same `{ "result": "...", "session_id": "..." }` shape as Claude Code, so the
+ * base class's default `unwrapOutput` handles it).
  * Droid reads AGENTS.md natively from the project root.
+ *
+ * Session continuity: when `options.sessionId` is set, `-s/--session-id`
+ * continues the existing session across phases.
+ *
+ * Model passthrough: when `options.model` is set, passes `-m/--model`
+ * (Droid defaults to `claude-opus-4-8` otherwise).
  *
  * Authentication relies on the user's existing Factory session
  * (managed via the Droid CLI's built-in auth).
  */
 export class DroidAdapter extends CliRuntimeAdapter {
+  /** Enable JSON output parsing — `droid exec -o json` emits a `{result, session_id}` envelope. */
+  override readonly supportsJsonOutput = true;
+
   getCommand(): string {
     return 'droid';
   }
@@ -35,12 +47,22 @@ export class DroidAdapter extends CliRuntimeAdapter {
   ): string[] {
     const args: string[] = ['exec'];
 
-    // Output format
-    args.push('-o', 'text');
+    // Output format — JSON envelope carries the session id and final message.
+    args.push('-o', 'json');
+
+    // Model passthrough
+    if (options.model) {
+      args.push('-m', options.model);
+    }
 
     // Autonomy level mapping
     if (policy === 'mutable') {
       args.push('--auto', 'high');
+    }
+
+    // Session continuity — continue an existing session when resuming.
+    if (options.sessionId) {
+      args.push('-s', options.sessionId);
     }
 
     // System prompt injection
