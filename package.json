@@ -26,11 +26,14 @@
     "start": "bun src/index.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.106.0",
+    "@google/genai": "^2.10.0",
     "@mariozechner/pi-agent-core": "^0.73.1",
     "@mariozechner/pi-ai": "^0.73.1",
     "@mariozechner/pi-coding-agent": "^0.73.1",
     "@mariozechner/pi-tui": "^0.73.1",
     "@sinclair/typebox": "^0.34.49",
+    "openai": "^6.45.0",
     "pi-askuserquestion": "github:ghoseb/pi-askuserquestion"
   },
   "devDependencies": {
