@@ -36,6 +36,13 @@ You have a **3-minute wall-clock budget** by default. Do not exceed it. If you h
 
 ### 2. Locate relevant code
 
+When the `vera` semantic-search CLI is available (the target repo is indexed during `ca bootstrap`), **prefer it over plain grep** for conceptual/behavioral lookups — it ranks results by combined keyword + semantic similarity:
+
+- `vera search "<intent>"` — e.g. `vera search "auth token refresh"`. Add `--compact` for signatures-only breadth, `--type function`, or `--path "src/**"` to narrow.
+- `vera grep "<regex>"` — exact strings, imports, or TODOs within the index.
+- Fall back to Glob/Grep when `vera` is not installed, or for exhaustive file-name matching.
+- If RepoPrompt MCP tools are available (`mcp__RepoPromptCE__*`), prefer `file_search` and `get_code_structure` for fast, token-efficient content/structure lookups.
+
 Use Glob and Grep to find:
 
 - Files mentioned in the task or issue text by name.
