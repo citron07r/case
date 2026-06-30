@@ -34,6 +34,7 @@ describe('commandMap registration', () => {
       'bootstrap',
       'onboard',
       'setup',
+      'worktree',
       'session',
       'status',
       'mark-tested',
