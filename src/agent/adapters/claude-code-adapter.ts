@@ -59,20 +59,15 @@ export class ClaudeCodeAdapter extends CliRuntimeAdapter {
     // Opt-in MCP servers (e.g. RepoPromptCE) — passed inline as JSON so no temp
     // file is needed. `--strict-mcp-config` ignores any ambient project config.
     const mcpServerNames = options.mcpServers ? Object.keys(options.mcpServers) : [];
-    if (mcpServerNames.length > 0) {
+    const readOnlyMcpTools = policy === 'read-only' ? allowedReadOnlyMcpTools(mcpServerNames) : [];
+    if (mcpServerNames.length > 0 && (policy === 'mutable' || readOnlyMcpTools.length > 0)) {
       args.push('--mcp-config', JSON.stringify({ mcpServers: options.mcpServers }), '--strict-mcp-config');
     }
 
     if (policy === 'mutable') {
       args.push('--dangerously-skip-permissions');
     } else {
-      // Read-only agents: restrict to non-mutating tools. When MCP servers are
-      // configured, allow them too (server-level: `mcp__<name>`). NOTE this is
-      // coarse — it permits a server's write tools as well; read-only intent is
-      // a soft constraint via the agent prompt, and CASE only configures
-      // trusted servers via `agentMcpServers`.
-      const allowed = ['Read', 'Bash', ...mcpServerNames.map((name) => `mcp__${name}`)];
-      args.push('--allowedTools', allowed.join(','));
+      args.push('--allowedTools', ['Read', 'Bash', ...readOnlyMcpTools].join(','));
     }
 
     // The task prompt is the positional argument.
@@ -81,4 +76,12 @@ export class ClaudeCodeAdapter extends CliRuntimeAdapter {
 
     return args;
   }
+}
+
+const REPOPROMPT_READ_ONLY_TOOLS = ['get_file_tree', 'get_code_structure', 'read_file', 'file_search', 'git'];
+
+function allowedReadOnlyMcpTools(serverNames: string[]): string[] {
+  return serverNames
+    .filter((name) => /^RepoPrompt/i.test(name))
+    .flatMap((name) => REPOPROMPT_READ_ONLY_TOOLS.map((tool) => `mcp__${name}__${tool}`));
 }

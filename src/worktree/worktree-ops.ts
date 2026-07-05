@@ -21,6 +21,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { createLogger } from '../util/logger.js';
 
 const log = createLogger();
+const SAFE_TASK_ID_RE = /^[A-Za-z0-9._-]+$/;
 
 interface GitResult {
   stdout: string;
@@ -44,7 +45,18 @@ async function runGit(args: string[], timeoutMs = 60_000): Promise<GitResult> {
 
 /** Absolute path of the worktree CASE uses for a given task. */
 export function getWorktreePath(repoPath: string, taskId: string): string {
+  const error = taskIdValidationError(taskId);
+  if (error) throw new Error(error);
   return join(repoPath, '.case', 'worktrees', taskId);
+}
+
+function taskIdValidationError(taskId: string): string | null {
+  if (!taskId) return 'Invalid taskId for worktree path: empty';
+  if (taskId === '.' || taskId === '..') return `Invalid taskId for worktree path: ${taskId}`;
+  if (!SAFE_TASK_ID_RE.test(taskId)) {
+    return `Invalid taskId for worktree path: ${taskId}`;
+  }
+  return null;
 }
 
 export interface WorktreeResult {
@@ -63,6 +75,9 @@ export async function createWorktree(
   branch: string,
   baseRef = 'HEAD',
 ): Promise<WorktreeResult> {
+  const unsafeTaskId = taskIdValidationError(taskId);
+  if (unsafeTaskId) return { worktreePath: null, error: unsafeTaskId };
+
   const worktreePath = getWorktreePath(repoPath, taskId);
 
   if (existsSync(worktreePath)) {
@@ -99,6 +114,7 @@ function canonical(p: string): string {
 
 /** True when the worktree exists on disk and is registered with git. */
 export async function validateWorktree(repoPath: string, taskId: string): Promise<boolean> {
+  if (taskIdValidationError(taskId)) return false;
   const worktreePath = getWorktreePath(repoPath, taskId);
   if (!existsSync(worktreePath)) return false;
   const target = canonical(worktreePath);
@@ -108,6 +124,9 @@ export async function validateWorktree(repoPath: string, taskId: string): Promis
 
 /** Remove a task's worktree (force) and prune stale registrations. */
 export async function removeWorktree(repoPath: string, taskId: string): Promise<WorktreeResult> {
+  const unsafeTaskId = taskIdValidationError(taskId);
+  if (unsafeTaskId) return { worktreePath: null, error: unsafeTaskId };
+
   const worktreePath = getWorktreePath(repoPath, taskId);
 
   if (!existsSync(worktreePath)) {

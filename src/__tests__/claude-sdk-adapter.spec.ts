@@ -262,10 +262,11 @@ describe('ClaudeSdkAdapter', () => {
         await adapter.spawn(makeOptions(dirs, { agentName: 'scout' }));
         const callArgs = mockCreate.mock.calls[0][0];
         const toolNames = callArgs.tools.map((t: any) => t.name);
+        expect(toolNames).toHaveLength(1);
         expect(toolNames).toContain('read_file');
-        expect(toolNames).toContain('bash');
         expect(toolNames).not.toContain('write_file');
         expect(toolNames).not.toContain('edit_file');
+        expect(toolNames).not.toContain('bash');
       } finally {
         await rm(dirs.testDir, { recursive: true, force: true });
       }
@@ -304,9 +305,9 @@ describe('ClaudeSdkAdapter', () => {
         await adapter.spawn(makeOptions(dirs, { agentName: 'verifier' }));
         const callArgs = mockCreate.mock.calls[0][0];
         const toolNames = callArgs.tools.map((t: any) => t.name);
-        expect(toolNames).toHaveLength(2);
+        expect(toolNames).toHaveLength(1);
         expect(toolNames).toContain('read_file');
-        expect(toolNames).toContain('bash');
+        expect(toolNames).not.toContain('bash');
       } finally {
         await rm(dirs.testDir, { recursive: true, force: true });
       }
@@ -435,7 +436,7 @@ describe('ClaudeSdkAdapter', () => {
       const mockClient = { messages: { create: mock() } } as any;
       const adapter = new ClaudeSdkAdapter(mockClient);
       const tools = adapter.createTools('scout', '/tmp/repo');
-      expect(tools).toHaveLength(2);
+      expect(tools).toHaveLength(1);
     });
 
     it('returns mutable tools when policy is mutable', () => {

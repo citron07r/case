@@ -145,7 +145,7 @@ export class ClaudeSdkAdapter implements CaseAgentRuntime {
             let resultContent: string;
             let isError = false;
             try {
-              resultContent = await executeTool(tool.name, tool.input, options.cwd);
+              resultContent = await executeTool(tool.name, tool.input, options.cwd, policy);
             } catch (err) {
               resultContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
               isError = true;

@@ -42,6 +42,14 @@ describe('worktree-ops', () => {
     expect(getWorktreePath(repo, 'task-1')).toBe(join(repo, '.case', 'worktrees', 'task-1'));
   });
 
+  it('rejects task IDs that can escape the worktree directory', async () => {
+    expect(() => getWorktreePath(repo, '../escape')).toThrow('Invalid taskId');
+    const created = await createWorktree(repo, '../escape', 'case/escape', 'HEAD');
+    expect(created.error).toContain('Invalid taskId');
+    expect(created.worktreePath).toBeNull();
+    expect(await validateWorktree(repo, '../escape')).toBe(false);
+  });
+
   it('creates an isolated worktree on a new branch from HEAD', async () => {
     const { worktreePath, error } = await createWorktree(repo, 'task-1', 'case/task-1', 'HEAD');
     expect(error).toBeNull();

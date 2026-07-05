@@ -34,9 +34,13 @@ export interface TemplateMapping {
   agentsMdAppend?: boolean;
 }
 
+function setupHomeDir(): string {
+  return process.env.HOME || process.env.USERPROFILE || homedir();
+}
+
 /** Get all template mappings for a global (user-scoped) install. */
 export function getGlobalMappings(tools: ToolName[]): TemplateMapping[] {
-  const home = homedir();
+  const home = setupHomeDir();
   const mappings: TemplateMapping[] = [];
 
   for (const tool of tools) {
@@ -80,7 +84,7 @@ export function getGlobalMappings(tools: ToolName[]): TemplateMapping[] {
 
 /** Get all native template mappings for a global (user-scoped) install. */
 export function getNativeGlobalMappings(tools: ToolName[]): TemplateMapping[] {
-  const home = homedir();
+  const home = setupHomeDir();
   const mappings: TemplateMapping[] = [];
 
   for (const tool of tools) {

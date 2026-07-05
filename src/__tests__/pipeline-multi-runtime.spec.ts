@@ -359,15 +359,17 @@ describe('multi-runtime pipeline', () => {
       .mockResolvedValueOnce({ raw: agentRaw(prAgentOutput), result: prAgentOutput, durationMs: 50 })
       .mockResolvedValueOnce({ raw: '', result: completedAgentOutput, durationMs: 50 });
 
-    await runPipeline(makeMultiRuntimeConfig({
-      runtimePool: pool,
-      phaseRuntimes: {
-        scout: { runtime: 'claude-sdk', model: 'claude-haiku-4-5' },
-        implement: { runtime: 'junie' },
-        verify: { runtime: 'codex', model: 'o3' },
-        review: { runtime: 'claude-sdk', model: 'claude-sonnet-4-6' },
-      },
-    }));
+    await runPipeline(
+      makeMultiRuntimeConfig({
+        runtimePool: pool,
+        phaseRuntimes: {
+          scout: { runtime: 'claude-sdk', model: 'claude-haiku-4-5' },
+          implement: { runtime: 'junie' },
+          verify: { runtime: 'codex', model: 'o3' },
+          review: { runtime: 'claude-sdk', model: 'claude-sonnet-4-6' },
+        },
+      }),
+    );
 
     // Scout should get claude-haiku-4-5
     expect(scoutAdapter._spawnMock.mock.calls[0][0].model).toBe('claude-haiku-4-5');
@@ -465,15 +467,42 @@ describe('multi-runtime pipeline', () => {
     expect(pool.hasSession('junie' as any)).toBe(false);
   });
 
+  it('uses detected native runtime instead of the pi fallback when no runtime is injected', async () => {
+    mock.module('../agent/detect-runtimes.js', () => ({
+      detectAvailableRuntimes: async () => ['pi', 'claude-sdk'],
+    }));
+    const { runPipeline: runPipelineNative } = await import('../pipeline.ts?native-runtime-test');
+
+    const nativeAdapter = createMockAdapter('claude-sdk-native');
+    nativeAdapter._spawnMock
+      .mockResolvedValueOnce({ raw: agentRaw(scoutAgentOutput), result: scoutAgentOutput, durationMs: 50 })
+      .mockResolvedValueOnce({ raw: agentRaw(completedAgentOutput), result: completedAgentOutput, durationMs: 50 })
+      .mockResolvedValueOnce({ raw: agentRaw(completedAgentOutput), result: completedAgentOutput, durationMs: 50 })
+      .mockResolvedValueOnce({ raw: agentRaw(completedAgentOutput), result: completedAgentOutput, durationMs: 50 })
+      .mockResolvedValueOnce({ raw: agentRaw(prAgentOutput), result: prAgentOutput, durationMs: 50 })
+      .mockResolvedValueOnce({ raw: agentRaw(completedAgentOutput), result: completedAgentOutput, durationMs: 50 });
+
+    const nativePool = new RuntimePool();
+    (nativePool as any).adapters.set('claude-sdk', nativeAdapter);
+
+    await runPipelineNative(
+      makeMultiRuntimeConfig({
+        phaseRuntimes: undefined,
+        pipelineMode: 'native',
+        runtimePool: nativePool,
+      }),
+    );
+
+    expect(nativeAdapter._spawnMock).toHaveBeenCalled();
+    expect(mockSpawnAgent).not.toHaveBeenCalled();
+  });
+
   it('restores sessions from disk on crash recovery', async () => {
     // Simulate a prior run that crashed after scout phase:
     // 1. Write sessions.json with scout's session ID
     const taskDir = resolve(tempCaseRoot, '.case', 'multi-1');
     await mkdir(taskDir, { recursive: true });
-    await writeFile(
-      resolve(taskDir, 'sessions.json'),
-      JSON.stringify({ 'claude-sdk': 'prior-sdk-session' }),
-    );
+    await writeFile(resolve(taskDir, 'sessions.json'), JSON.stringify({ 'claude-sdk': 'prior-sdk-session' }));
 
     // 2. Write an event log that shows scout completed but pipeline still running
     const eventsDir = resolve(taskDir, 'events');
@@ -516,10 +545,7 @@ describe('multi-runtime pipeline', () => {
         runId: 'prior-run',
       },
     ];
-    await writeFile(
-      resolve(eventsDir, 'run-prior-run.jsonl'),
-      events.map((e) => JSON.stringify(e)).join('\n') + '\n',
-    );
+    await writeFile(resolve(eventsDir, 'run-prior-run.jsonl'), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
 
     // Create a fresh pool — sessions should be restored into it
     const freshPool = new RuntimePool();
@@ -566,10 +592,7 @@ describe('multi-runtime pipeline', () => {
     await mkdir(taskDir, { recursive: true });
 
     // Disk has an older session ID
-    await writeFile(
-      resolve(taskDir, 'sessions.json'),
-      JSON.stringify({ 'claude-sdk': 'disk-session-old' }),
-    );
+    await writeFile(resolve(taskDir, 'sessions.json'), JSON.stringify({ 'claude-sdk': 'disk-session-old' }));
 
     // Event log has a newer session ID via phase_session event
     const eventsDir = resolve(taskDir, 'events');
@@ -612,10 +635,7 @@ describe('multi-runtime pipeline', () => {
         runId: 'run-2',
       },
     ];
-    await writeFile(
-      resolve(eventsDir, 'run-run-2.jsonl'),
-      events.map((e) => JSON.stringify(e)).join('\n') + '\n',
-    );
+    await writeFile(resolve(eventsDir, 'run-run-2.jsonl'), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
 
     const freshPool = new RuntimePool();
     (freshPool as any).adapters.set('claude-sdk', scoutAdapter);

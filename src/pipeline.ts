@@ -107,10 +107,13 @@ async function runPipelineBody(
   // Auto-detect available runtimes for the phase resolver fallback layer.
   const detectedRuntimes = await detectAvailableRuntimes();
 
+  const hadInjectedRuntime = config.runtime !== undefined;
+  const singleRuntimeName = config.runtimeName ?? 'pi';
+
   // Legacy single-runtime: still set config.runtime for phases that read it directly.
-  // When no phaseRuntimeOverrides or phaseRuntimes are configured, the pool
-  // simply delegates to the same single runtime for all phases.
-  config.runtime ??= createRuntime(config.runtimeName ?? 'pi');
+  // When a test or caller injects a runtime object, keep that object unless
+  // explicit per-phase dispatch is configured.
+  config.runtime ??= createRuntime(singleRuntimeName);
 
   // Event log is mutable runtime state — lives under <repo>/.case/<taskId>/events/.
   const appender = new EventAppender(config.dataDir, task.id, runId, store);
@@ -207,10 +210,11 @@ async function runPipelineBody(
   // same findings (scout runs once per pipeline).
   const scoutSlot: { current: ScoutFindings | null } = { current: null };
 
-  // Determine whether multi-runtime dispatch is active. When no per-phase
-  // overrides or config phaseRuntimes are set, we use the original
-  // config.runtime directly (backward compat — important for tests that
-  // inject a mock runtime).
+  // Determine whether per-phase dispatch is active. When no per-phase
+  // overrides are set, we normally use the original config.runtime for
+  // back-compat with injected test runtimes. Auto/native resolution may still
+  // choose a different runtime than the single-runtime default; in that case
+  // CLI-created configs must dispatch through the pool.
   const hasMultiRuntime =
     (config.phaseRuntimeOverrides && Object.keys(config.phaseRuntimeOverrides).length > 0) ||
     (config.phaseRuntimes && Object.keys(config.phaseRuntimes).length > 0) ||
@@ -236,11 +240,12 @@ async function runPipelineBody(
         config.pipelineMode,
       );
 
-      // Choose the adapter: multi-runtime uses the pool; single-runtime
-      // keeps the original config.runtime (which may be a test mock).
-      const phaseAdapter = hasMultiRuntime
-        ? pool.getAdapter(phaseResolution.runtime)
-        : originalRuntime;
+      const usePoolForResolvedRuntime =
+        hasMultiRuntime || (!hadInjectedRuntime && phaseResolution.runtime !== singleRuntimeName);
+
+      // Choose the adapter: resolved-runtime dispatch uses the pool; legacy
+      // single-runtime keeps the original config.runtime.
+      const phaseAdapter = usePoolForResolvedRuntime ? pool.getAdapter(phaseResolution.runtime) : originalRuntime;
 
       // Pass session ID from pool for session continuity (same runtime
       // running multiple phases resumes the conversation).

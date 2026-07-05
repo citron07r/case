@@ -339,18 +339,38 @@ describe('ClaudeCodeAdapter', () => {
   describe('MCP servers (opt-in)', () => {
     const servers = { RepoPromptCE: { type: 'stdio', command: 'repoprompt', args: ['mcp'] } };
 
-    it('passes --mcp-config inline JSON + --strict-mcp-config when mcpServers set', () => {
+    it('exposes only read-only RepoPrompt MCP tools to read-only agents', () => {
       const args = adapter.buildArgs('do', 'sys', makeOptions({ mcpServers: servers }), 'read-only');
+      expect(args).toContain('--mcp-config');
+      expect(args).toContain('--strict-mcp-config');
+      const idx = args.indexOf('--allowedTools');
+      expect(args[idx + 1]).toBe(
+        [
+          'Read',
+          'Bash',
+          'mcp__RepoPromptCE__get_file_tree',
+          'mcp__RepoPromptCE__get_code_structure',
+          'mcp__RepoPromptCE__read_file',
+          'mcp__RepoPromptCE__file_search',
+          'mcp__RepoPromptCE__git',
+        ].join(','),
+      );
+    });
+
+    it('does not expose non-RepoPrompt MCP servers to read-only agents', () => {
+      const args = adapter.buildArgs('do', 'sys', makeOptions({ mcpServers: { Custom: servers.RepoPromptCE } }), 'read-only');
+      expect(args).not.toContain('--mcp-config');
+      expect(args).not.toContain('--strict-mcp-config');
+      const idx = args.indexOf('--allowedTools');
+      expect(args[idx + 1]).toBe('Read,Bash');
+    });
+
+    it('passes --mcp-config inline JSON + --strict-mcp-config for mutable agents', () => {
+      const args = adapter.buildArgs('do', 'sys', makeOptions({ agentName: 'implementer', mcpServers: servers }), 'mutable');
       const idx = args.indexOf('--mcp-config');
       expect(idx).toBeGreaterThanOrEqual(0);
       expect(JSON.parse(args[idx + 1]!)).toEqual({ mcpServers: servers });
       expect(args).toContain('--strict-mcp-config');
-    });
-
-    it('allows the MCP server in read-only allowedTools', () => {
-      const args = adapter.buildArgs('do', 'sys', makeOptions({ mcpServers: servers }), 'read-only');
-      const idx = args.indexOf('--allowedTools');
-      expect(args[idx + 1]).toBe('Read,Bash,mcp__RepoPromptCE');
     });
 
     it('omits MCP flags when no mcpServers configured', () => {

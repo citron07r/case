@@ -129,7 +129,7 @@ export class OpenAiSdkAdapter implements CaseAgentRuntime {
           let resultContent: string;
           let isError = false;
           try {
-            resultContent = await executeTool(toolName, args, options.cwd);
+            resultContent = await executeTool(toolName, args, options.cwd, policy);
           } catch (err) {
             resultContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
             isError = true;

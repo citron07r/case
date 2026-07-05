@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { writeFile, mkdir } from 'node:fs/promises';
-import { dirname, resolve, isAbsolute } from 'node:path';
+import { dirname, relative, resolve, isAbsolute } from 'node:path';
 import { spawn as cpSpawn } from 'node:child_process';
 import type { WorkspacePolicy } from '../runtime.js';
 
@@ -107,11 +107,11 @@ const BASH_TOOL: SdkToolDefinition = {
 const MUTABLE_TOOLS: SdkToolDefinition[] = [READ_FILE_TOOL, WRITE_FILE_TOOL, EDIT_FILE_TOOL, BASH_TOOL];
 
 /** Read-only tools for scouts, verifiers, reviewers, closers. */
-const READ_ONLY_TOOLS: SdkToolDefinition[] = [READ_FILE_TOOL, BASH_TOOL];
+const READ_ONLY_TOOLS: SdkToolDefinition[] = [READ_FILE_TOOL];
 
 /**
  * Return tool definitions filtered by workspace policy.
- * Matches the PI adapter's policy: mutable → all 4 tools, read-only → Read + Bash.
+ * Matches CASE's phase policy: mutable -> all tools, read-only -> file reads only.
  *
  * These are Anthropic-shaped (`{ name, description, input_schema }`). Use the
  * provider converters below for the Gemini / OpenAI SDKs — all three share the
@@ -163,15 +163,20 @@ export function getGeminiToolDefinitions(policy: WorkspacePolicy): GeminiFunctio
 // ---------------------------------------------------------------------------
 
 /**
- * Resolve a path relative to the workspace cwd.
- * Validates that the resolved path stays within the workspace boundary.
+ * Resolve a path relative to the workspace cwd and keep it inside cwd.
  */
 function resolvePath(inputPath: string, cwd: string): string {
   const resolved = isAbsolute(inputPath) ? resolve(inputPath) : resolve(cwd, inputPath);
-  // Allow paths within cwd or absolute paths that the agent might use
-  // (e.g., /tmp for test artifacts). The PI adapter allows arbitrary paths
-  // when the agent is mutable, so we mirror that behavior.
+  const root = resolve(cwd);
+  const rel = relative(root, resolved);
+  if (rel === '..' || rel.startsWith(`..${pathSeparator()}`) || isAbsolute(rel)) {
+    throw new Error(`Path escapes workspace: ${inputPath}`);
+  }
   return resolved;
+}
+
+function pathSeparator(): string {
+  return process.platform === 'win32' ? '\\' : '/';
 }
 
 async function executeReadFile(
@@ -265,17 +270,25 @@ async function executeBash(input: { command: string; cwd?: string; timeout?: num
  * Returns the tool result as a string.
  * Throws on unrecognized tool names.
  */
-export async function executeTool(name: string, input: unknown, cwd: string): Promise<string> {
+export async function executeTool(
+  name: string,
+  input: unknown,
+  cwd: string,
+  policy: WorkspacePolicy = 'mutable',
+): Promise<string> {
   const args = input as Record<string, unknown>;
 
   switch (name) {
     case 'read_file':
       return executeReadFile(args as { path: string; start_line?: number; end_line?: number }, cwd);
     case 'write_file':
+      if (policy !== 'mutable') throw new Error('Tool write_file is not allowed for read-only agents');
       return executeWriteFile(args as { path: string; content: string }, cwd);
     case 'edit_file':
+      if (policy !== 'mutable') throw new Error('Tool edit_file is not allowed for read-only agents');
       return executeEditFile(args as { path: string; search: string; replace: string }, cwd);
     case 'bash':
+      if (policy !== 'mutable') throw new Error('Tool bash is not allowed for read-only agents');
       return executeBash(args as { command: string; cwd?: string; timeout?: number }, cwd);
     default:
       throw new Error(`Unknown tool: ${name}`);

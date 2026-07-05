@@ -14,12 +14,11 @@ describe('getToolDefinitions', () => {
     expect(names).toContain('bash');
   });
 
-  it('returns 2 tools for read-only policy', () => {
+  it('returns only read_file for read-only policy', () => {
     const tools = getToolDefinitions('read-only');
-    expect(tools).toHaveLength(2);
+    expect(tools).toHaveLength(1);
     const names = tools.map((t) => t.name);
     expect(names).toContain('read_file');
-    expect(names).toContain('bash');
   });
 
   it('read-only policy excludes write_file and edit_file', () => {
@@ -27,6 +26,7 @@ describe('getToolDefinitions', () => {
     const names = tools.map((t) => t.name);
     expect(names).not.toContain('write_file');
     expect(names).not.toContain('edit_file');
+    expect(names).not.toContain('bash');
   });
 
   it('each tool has required name, description, and input_schema', () => {
@@ -94,6 +94,16 @@ describe('executeTool', () => {
         await cleanup();
       }
     });
+
+    it('rejects paths outside the workspace', async () => {
+      await setup();
+      try {
+        await writeFile(join(tmpBase, 'outside.txt'), 'secret', 'utf-8');
+        await expect(executeTool('read_file', { path: '../outside.txt' }, cwd)).rejects.toThrow('escapes workspace');
+      } finally {
+        await cleanup();
+      }
+    });
   });
 
   describe('write_file', () => {
@@ -126,6 +136,17 @@ describe('executeTool', () => {
         await executeTool('write_file', { path: 'hello.txt', content: 'overwritten' }, cwd);
         const content = await readFile(join(cwd, 'hello.txt'), 'utf-8');
         expect(content).toBe('overwritten');
+      } finally {
+        await cleanup();
+      }
+    });
+
+    it('rejects write_file for read-only policy', async () => {
+      await setup();
+      try {
+        await expect(executeTool('write_file', { path: 'new.txt', content: 'x' }, cwd, 'read-only')).rejects.toThrow(
+          'not allowed',
+        );
       } finally {
         await cleanup();
       }
@@ -177,6 +198,17 @@ describe('executeTool', () => {
         await cleanup();
       }
     });
+
+    it('rejects edit_file for read-only policy', async () => {
+      await setup();
+      try {
+        await expect(
+          executeTool('edit_file', { path: 'hello.txt', search: 'line1', replace: 'x' }, cwd, 'read-only'),
+        ).rejects.toThrow('not allowed');
+      } finally {
+        await cleanup();
+      }
+    });
   });
 
   describe('bash', () => {
@@ -219,6 +251,15 @@ describe('executeTool', () => {
         await mkdir(subDir, { recursive: true });
         const result = await executeTool('bash', { command: 'pwd', cwd: 'sub' }, cwd);
         expect(result.trim()).toBe(realpathSync(subDir));
+      } finally {
+        await cleanup();
+      }
+    });
+
+    it('rejects bash for read-only policy', async () => {
+      await setup();
+      try {
+        await expect(executeTool('bash', { command: 'touch nope' }, cwd, 'read-only')).rejects.toThrow('not allowed');
       } finally {
         await cleanup();
       }
