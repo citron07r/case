@@ -15,6 +15,7 @@ const CLI_RUNTIME_MAP: ReadonlyArray<{ binary: string; runtime: RuntimeName }> =
   { binary: 'codex', runtime: 'codex' },
   { binary: 'droid', runtime: 'droid' },
   { binary: 'cursor-agent', runtime: 'cursor' },
+  { binary: 'agy', runtime: 'antigravity' },
   { binary: 'gemini', runtime: 'gemini' },
 ];
 

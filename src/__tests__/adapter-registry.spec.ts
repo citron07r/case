@@ -78,7 +78,7 @@ describe('createRuntime', () => {
 });
 
 describe('RUNTIME_NAMES', () => {
-  it('contains all ten runtime names', () => {
+  it('contains all eleven runtime names', () => {
     expect(RUNTIME_NAMES).toEqual([
       'pi',
       'claude-sdk',
@@ -87,6 +87,7 @@ describe('RUNTIME_NAMES', () => {
       'codex',
       'droid',
       'cursor',
+      'antigravity',
       'gemini',
       'gemini-sdk',
       'openai-sdk',
@@ -95,7 +96,7 @@ describe('RUNTIME_NAMES', () => {
 
   it('is readonly', () => {
     // TypeScript prevents mutation; verify the array has the expected length
-    expect(RUNTIME_NAMES.length).toBe(10);
+    expect(RUNTIME_NAMES.length).toBe(11);
   });
 });
 

@@ -5,6 +5,7 @@ import { JunieAdapter } from './junie-adapter.js';
 import { CodexAdapter } from './codex-adapter.js';
 import { DroidAdapter } from './droid-adapter.js';
 import { CursorAdapter } from './cursor-adapter.js';
+import { AntigravityAdapter } from './antigravity-adapter.js';
 import { GeminiAdapter } from './gemini-adapter.js';
 import { ClaudeSdkAdapter } from './claude-sdk-adapter.js';
 import { GeminiSdkAdapter } from './gemini-sdk-adapter.js';
@@ -73,6 +74,8 @@ export function createRuntime(name: RuntimeName): CaseAgentRuntime {
       return new DroidAdapter();
     case 'cursor':
       return new CursorAdapter();
+    case 'antigravity':
+      return new AntigravityAdapter();
     case 'gemini':
       return new GeminiAdapter();
     case 'gemini-sdk':
@@ -95,6 +98,7 @@ export const RUNTIME_NAMES: readonly RuntimeName[] = [
   'codex',
   'droid',
   'cursor',
+  'antigravity',
   'gemini',
   'gemini-sdk',
   'openai-sdk',

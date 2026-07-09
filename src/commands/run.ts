@@ -150,7 +150,7 @@ Options:
   Per-phase flags accept a runtime name or a "runtimeProfiles" key from
   config.json — a profile pins a runtime + model + env (API key / OAuth home),
   so the same runtime can serve several agents with different credentials.
-  Runtimes verified end-to-end: pi, claude-code, codex, droid.
+  Runtimes verified end-to-end: pi, claude-code, codex, droid, antigravity.
   Experimental (docs-based, unverified locally): junie, cursor, gemini, gemini-sdk, openai-sdk.
   gemini has no headless session resume — each phase starts a fresh session.
   --isolated                  Run the pipeline in a dedicated git worktree (concurrent-safe)

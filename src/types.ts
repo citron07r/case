@@ -120,6 +120,7 @@ export type RuntimeName =
   | 'codex'
   | 'droid'
   | 'cursor'
+  | 'antigravity'
   | 'gemini'
   | 'gemini-sdk'
   | 'openai-sdk';

@@ -263,9 +263,10 @@ Each pipeline phase can execute on a different agent runtime. The built-in defau
 | `pi`          | in-process | PI model auth                                    | transcript file reload         | tool scoping               | verified     |
 | `claude-code` | CLI        | `claude` on PATH                                 | `--resume <id>`                | `--allowedTools=Read,Bash` | verified     |
 | `codex`       | CLI        | `codex` on PATH                                  | `codex exec resume <id>`       | `--sandbox read-only`      | verified     |
-| `droid`       | CLI        | `droid` on PATH                                  | `-s <id>`                      | omits `--auto`             | verified     |
+| `droid`       | CLI        | `droid` on PATH                                  | `-s <id>`                      | `--auto medium`            | verified     |
 | `junie`       | CLI        | `junie` on PATH                                  | `--session-id <id>`            | soft (AGENTS.md)           | experimental |
 | `cursor`      | CLI        | `cursor-agent` on PATH                           | `--resume <id>`                | soft (AGENTS.md)           | experimental |
+| `antigravity` | CLI        | `agy` on PATH                                    | `--conversation <id>`          | soft (AGENTS.md)           | verified     |
 | `gemini`      | CLI        | `gemini` on PATH                                 | none — fresh session per phase | soft (AGENTS.md)           | experimental |
 | `claude-sdk`  | SDK        | `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` | message-file reload            | tool policy (throws)       | unit-tested  |
 | `gemini-sdk`  | SDK        | `GEMINI_API_KEY`/Vertex ADC                      | message-file reload            | tool policy (throws)       | unit-tested  |
@@ -313,7 +314,7 @@ Or in `~/.config/case/config.json`:
 
 Profile `env` values starting with `$` resolve from the parent environment at spawn time, so API keys stay out of config.json. The same mechanism selects OAuth accounts for CLIs that key their login to a home directory (`CODEX_HOME` for Codex, `CLAUDE_CONFIG_DIR` for Claude Code), provider keys for the SDK runtimes (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`), and Junie's headless auth (`JUNIE_API_KEY`, plus BYOK keys `JUNIE_ANTHROPIC_API_KEY`/`JUNIE_OPENAI_API_KEY`/`JUNIE_GOOGLE_API_KEY`/`JUNIE_GROK_API_KEY`/`JUNIE_OPENROUTER_API_KEY` with `JUNIE_LLM_PROVIDER`). PI provider/model combos (Anthropic, Google, OpenAI, xAI, …) are configured via the `models` section; PI reads credentials from its own auth store.
 
-Both extremes work: one runtime for every agent (`-r droid`, or `--pipeline-mode single` to auto-pick), or a different runtime/profile per phase — any mix of PI, Claude Code, Codex, Droid, Junie, Cursor, Gemini, and the SDK runtimes.
+Both extremes work: one runtime for every agent (`-r droid`, or `--pipeline-mode single` to auto-pick), or a different runtime/profile per phase — any mix of PI, Claude Code, Codex, Droid, Junie, Cursor, Antigravity, Gemini, and the SDK runtimes.
 
 Resolution precedence per phase: CLI flag (`--<phase>-runtime`, runtime or profile name) > config `phaseRuntimes` (`{runtime}` or `{profile}` entry) > auto-detect (when exactly one non-PI runtime is available) > config `defaultRuntime` > `pi`. The `close` and `retrospective` phases follow the run-level runtime (`-r`/`defaultRuntime`); they have no per-phase flags. Sessions persist per profile/runtime in `.case/<task>/sessions.json`, so a crashed run resumes the same conversations and two profiles on one runtime never share a session.
 

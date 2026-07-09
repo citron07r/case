@@ -92,6 +92,7 @@ describe('detectAvailableRuntimes', () => {
       'codex',
       'droid',
       'cursor',
+      'antigravity',
       'gemini',
       'gemini-sdk',
       'openai-sdk',
