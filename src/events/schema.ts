@@ -1,4 +1,4 @@
-import type { AgentName, AgentResult, PipelinePhase, PipelineProfile, RuntimeName, RubricCategory, TaskStatus } from '../types.js';
+import type { AgentName, AgentResult, PipelinePhase, PipelineProfile, RubricCategory, TaskStatus } from '../types.js';
 import type { PlanArtifact } from './plan.js';
 
 export interface EventMeta {
@@ -83,7 +83,8 @@ export type PipelineEvent =
   | (EventMeta & {
       event: 'phase_session';
       phase: PipelinePhase;
-      runtime: RuntimeName;
+      /** Pool key: a runtime name, or a profile name from `runtimeProfiles`. */
+      runtime: string;
       sessionId: string;
     })
   | (EventMeta & {

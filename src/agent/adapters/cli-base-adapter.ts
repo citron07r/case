@@ -260,7 +260,7 @@ export abstract class CliRuntimeAdapter implements CaseAgentRuntime {
     });
 
     const args = this.buildArgs(options.prompt, systemPrompt, options, policy);
-    const env = { ...process.env, ...this.buildEnv(options) };
+    const env = { ...process.env, ...this.buildEnv(options), ...resolveProfileEnv(options.env) };
 
     try {
       const { stdout, stderr, exitCode } = await this.runProcess(command, args, {
@@ -289,7 +289,8 @@ export abstract class CliRuntimeAdapter implements CaseAgentRuntime {
       const isAgentResultParseFailure =
         result.status === 'failed' && typeof result.error === 'string' && result.error.includes('AGENT_RESULT');
       const isExitUnsuccessfulWithoutParseableResult = exitCode !== 0 && !hasAgentResultDelimiter;
-      const shouldAttachStderr = stderrTrimmed && (isAgentResultParseFailure || isExitUnsuccessfulWithoutParseableResult);
+      const shouldAttachStderr =
+        stderrTrimmed && (isAgentResultParseFailure || isExitUnsuccessfulWithoutParseableResult);
 
       if (shouldAttachStderr) {
         const baseError = result.error ?? '';
@@ -470,4 +471,23 @@ export abstract class CliRuntimeAdapter implements CaseAgentRuntime {
       log.error('Failed to clean up instruction file', { instructionPath });
     }
   }
+}
+
+/**
+ * Resolve a profile's env overrides for a subprocess. Values starting with
+ * `$` are indirections into the parent environment (e.g. `"$DROID_KEY_1"`),
+ * so secrets stay out of config.json; unresolvable indirections are dropped.
+ */
+export function resolveProfileEnv(overrides?: Record<string, string>): Record<string, string> {
+  if (!overrides) return {};
+  const resolved: Record<string, string> = {};
+  for (const [name, value] of Object.entries(overrides)) {
+    if (value.startsWith('$')) {
+      const fromParent = process.env[value.slice(1)];
+      if (fromParent !== undefined) resolved[name] = fromParent;
+    } else {
+      resolved[name] = value;
+    }
+  }
+  return resolved;
 }

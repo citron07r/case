@@ -1,6 +1,6 @@
 import OpenAI from 'openai';
 import { loadSystemPrompt } from '../prompt-loader.js';
-import { policyForAgent } from './cli-base-adapter.js';
+import { policyForAgent, resolveProfileEnv } from './cli-base-adapter.js';
 import { getOpenAiToolDefinitions, executeTool } from './sdk-tools.js';
 import { saveMessages, loadMessages } from './sdk-message-store.js';
 import { resolveOpenAiAuth } from './sdk-auth.js';
@@ -49,9 +49,9 @@ export class OpenAiSdkAdapter implements CaseAgentRuntime {
    * usable OAuth path, so this always authenticates with `OPENAI_API_KEY`
    * (see {@link resolveOpenAiAuth}).
    */
-  private getClient(): OpenAiLike {
+  private getClient(envOverrides?: Record<string, string>): OpenAiLike {
     if (!this.client) {
-      const { options } = resolveOpenAiAuth();
+      const { options } = resolveOpenAiAuth({ ...process.env, ...resolveProfileEnv(envOverrides) });
       this.client = new OpenAI(options) as unknown as OpenAiLike;
     }
     return this.client;
@@ -67,7 +67,11 @@ export class OpenAiSdkAdapter implements CaseAgentRuntime {
     try {
       systemPrompt = await loadSystemPrompt(options.packageRoot, options.agentName);
     } catch (err) {
-      return failedSdkResult(RUNTIME_LABEL, `Failed to load system prompt: ${err instanceof Error ? err.message : String(err)}`, Date.now() - start);
+      return failedSdkResult(
+        RUNTIME_LABEL,
+        `Failed to load system prompt: ${err instanceof Error ? err.message : String(err)}`,
+        Date.now() - start,
+      );
     }
 
     const tools = getOpenAiToolDefinitions(policy);
@@ -94,7 +98,7 @@ export class OpenAiSdkAdapter implements CaseAgentRuntime {
     const toolTimers = new Map<string, number>();
 
     try {
-      const client = this.getClient();
+      const client = this.getClient(options.env);
       for (let i = 0; i < MAX_ITERATIONS; i++) {
         const response = await client.chat.completions.create(
           { model, messages, tools, tool_choice: 'auto' },

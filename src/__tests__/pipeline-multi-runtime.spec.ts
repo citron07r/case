@@ -488,7 +488,7 @@ describe('multi-runtime pipeline', () => {
     await runPipelineNative(
       makeMultiRuntimeConfig({
         phaseRuntimes: undefined,
-        pipelineMode: 'native',
+        pipelineMode: 'single',
         runtimePool: nativePool,
       }),
     );

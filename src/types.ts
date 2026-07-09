@@ -124,6 +124,25 @@ export type RuntimeName =
   | 'gemini-sdk'
   | 'openai-sdk';
 
+/**
+ * A named runtime instance: the same runtime can appear under several
+ * profiles with different models and credentials, so pipeline agents can run
+ * e.g. two droid instances with separate API keys or two Claude Code
+ * instances with different models.
+ */
+export interface RuntimeProfile {
+  runtime: RuntimeName;
+  /** Model ID passed through to the runtime. */
+  model?: string;
+  /**
+   * Environment overrides for this profile's spawns. Values starting with
+   * `$` are resolved from the parent process environment at spawn time so
+   * secrets stay out of config.json (e.g. `{ "FACTORY_API_KEY": "$DROID_KEY_1" }`).
+   * Also carries OAuth account selectors like `CODEX_HOME` or `CLAUDE_CONFIG_DIR`.
+   */
+  env?: Record<string, string>;
+}
+
 export type PipelineProfile = 'tiny' | 'standard';
 
 /** Which phases run for each profile. Order matters — pipeline executes in this order. */
@@ -182,12 +201,14 @@ export interface PipelineConfig {
    * pre-built `notifier` is supplied.
    */
   renderer?: 'structured' | 'tui';
-  /** Per-phase runtime overrides from CLI flags. */
-  phaseRuntimeOverrides?: Partial<Record<string, RuntimeName>>;
+  /** Per-phase runtime overrides from CLI flags (runtime names or profile keys). */
+  phaseRuntimeOverrides?: Partial<Record<string, string>>;
   /** Per-phase runtime config from config.json `phaseRuntimes`. */
-  phaseRuntimes?: Record<string, { runtime: string; model?: string }>;
-  /** Pipeline execution mode: 'native' (single runtime) or 'multi' (per-phase dispatch). */
-  pipelineMode?: 'native' | 'multi';
+  phaseRuntimes?: Record<string, { runtime?: string; model?: string; profile?: string }>;
+  /** Named runtime profiles from config.json `runtimeProfiles`. */
+  runtimeProfiles?: Record<string, RuntimeProfile>;
+  /** Pipeline execution mode: 'single' (one runtime for all phases) or 'multi' (per-phase dispatch). */
+  pipelineMode?: 'single' | 'multi';
   /** Opt-in MCP servers (`.mcp.json` shape) exposed to spawned agents that support them. */
   agentMcpServers?: Record<string, unknown>;
   /** Runtime pool for multi-runtime dispatch (managed by pipeline). */
@@ -353,6 +374,11 @@ export interface SpawnAgentOptions {
   sessionId?: string;
   /** Opt-in MCP servers (`.mcp.json` mcpServers shape) to expose to the agent CLI. */
   mcpServers?: Record<string, unknown>;
+  /**
+   * Environment overrides from the resolved runtime profile. `$VAR` values
+   * are resolved from the parent environment at spawn time.
+   */
+  env?: Record<string, string>;
 }
 
 export interface SpawnAgentResult {

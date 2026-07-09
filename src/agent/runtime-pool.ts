@@ -5,73 +5,73 @@ import type { CaseAgentRuntime } from './runtime.js';
 /**
  * Manages a pool of runtime adapter instances and tracks session state.
  *
- * Adapters are lazily created on first access and reused for subsequent
- * calls to the same runtime. Session IDs (CLI session IDs or SDK message
- * file paths) are tracked per-runtime so that the pipeline can pass them
- * back for session continuity when the same runtime handles multiple phases.
+ * Entries are keyed by the resolved pool key — a profile name when a runtime
+ * profile is in play, otherwise the runtime name — so two profiles on the
+ * same runtime (different credentials/models) keep independent adapter
+ * instances and sessions. Adapters are lazily created on first access.
  */
 export class RuntimePool {
-  private adapters: Map<RuntimeName, CaseAgentRuntime> = new Map();
-  private sessions: Map<RuntimeName, string> = new Map();
+  private adapters: Map<string, CaseAgentRuntime> = new Map();
+  private sessions: Map<string, string> = new Map();
 
   /**
-   * Get (or lazily create) the adapter for a given runtime name.
-   * Subsequent calls with the same name return the same instance.
+   * Get (or lazily create) the adapter for a pool key.
+   * Subsequent calls with the same key return the same instance.
    */
-  getAdapter(runtime: RuntimeName): CaseAgentRuntime {
-    let adapter = this.adapters.get(runtime);
+  getAdapter(key: string, runtime?: RuntimeName): CaseAgentRuntime {
+    let adapter = this.adapters.get(key);
     if (!adapter) {
-      adapter = createRuntime(runtime);
-      this.adapters.set(runtime, adapter);
+      adapter = createRuntime(runtime ?? (key as RuntimeName));
+      this.adapters.set(key, adapter);
     }
     return adapter;
   }
 
   /**
-   * Record a session ID for a runtime after a phase completes.
-   * This enables session resumption when the same runtime runs a later phase.
+   * Record a session ID for a pool key after a phase completes.
+   * This enables session resumption when the same key runs a later phase.
    */
-  recordSession(runtime: RuntimeName, sessionId: string): void {
-    this.sessions.set(runtime, sessionId);
+  recordSession(key: string, sessionId: string): void {
+    this.sessions.set(key, sessionId);
   }
 
   /**
-   * Get the stored session ID for a runtime (if any).
-   * Returns undefined when no session has been recorded for that runtime.
+   * Get the stored session ID for a pool key (if any).
+   * Returns undefined when no session has been recorded for that key.
    */
-  getSessionId(runtime: RuntimeName): string | undefined {
-    return this.sessions.get(runtime);
+  getSessionId(key: string): string | undefined {
+    return this.sessions.get(key);
   }
 
   /**
-   * Check whether an adapter instance exists for the given runtime.
+   * Check whether an adapter instance exists for the given pool key.
    */
-  hasAdapter(runtime: RuntimeName): boolean {
-    return this.adapters.has(runtime);
+  hasAdapter(key: string): boolean {
+    return this.adapters.has(key);
   }
 
   /**
-   * Check whether a session ID has been recorded for the given runtime.
+   * Check whether a session ID has been recorded for the given pool key.
    */
-  hasSession(runtime: RuntimeName): boolean {
-    return this.sessions.has(runtime);
+  hasSession(key: string): boolean {
+    return this.sessions.has(key);
   }
 
   /**
-   * Return all tracked runtime names that have adapter instances.
+   * Return all pool keys that have adapter instances.
    */
-  get runtimeNames(): RuntimeName[] {
+  get runtimeNames(): string[] {
     return [...this.adapters.keys()];
   }
 
   /**
    * Serialize session state for persistence (e.g., to sessions.json).
-   * Returns a plain record mapping runtime names to session IDs.
+   * Returns a plain record mapping pool keys to session IDs.
    */
   toJSON(): Record<string, string> {
     const obj: Record<string, string> = {};
-    for (const [runtime, sessionId] of this.sessions) {
-      obj[runtime] = sessionId;
+    for (const [key, sessionId] of this.sessions) {
+      obj[key] = sessionId;
     }
     return obj;
   }
@@ -82,9 +82,9 @@ export class RuntimePool {
    * adapters can resume CLI/SDK conversations.
    */
   restore(data: Record<string, string>): void {
-    for (const [runtime, sessionId] of Object.entries(data)) {
+    for (const [key, sessionId] of Object.entries(data)) {
       if (sessionId) {
-        this.sessions.set(runtime as RuntimeName, sessionId);
+        this.sessions.set(key, sessionId);
       }
     }
   }

@@ -16,10 +16,10 @@ describe('resolveAnthropicAuth', () => {
     expect(auth.options.apiKey).toBeUndefined();
   });
 
-  it('falls back to API key (empty options → SDK reads ANTHROPIC_API_KEY)', () => {
+  it('falls back to an explicit API key so profile env overrides apply', () => {
     const auth = resolveAnthropicAuth({ ANTHROPIC_API_KEY: 'sk-ant' });
     expect(auth.kind).toBe('apiKey');
-    expect(auth.options).toEqual({});
+    expect(auth.options).toEqual({ apiKey: 'sk-ant' });
   });
 });
 

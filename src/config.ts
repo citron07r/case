@@ -106,7 +106,7 @@ export async function buildPipelineConfig(opts: {
   /** Explicit runtime name from CLI flag — overrides config default. */
   runtimeName?: RuntimeName;
   /** Per-phase runtime overrides from CLI flags. */
-  phaseRuntimeOverrides?: Partial<Record<OverridablePhase, RuntimeName>>;
+  phaseRuntimeOverrides?: Partial<Record<OverridablePhase, string>>;
   /** Pipeline execution mode: 'native' (single runtime) or 'multi' (per-phase dispatch). */
   pipelineMode?: PipelineExecutionMode;
 }): Promise<PipelineConfig> {
@@ -135,7 +135,8 @@ export async function buildPipelineConfig(opts: {
 
   // Runtime resolution: CLI flag > config.json defaultRuntime > undefined (pipeline default)
   let runtimeName: RuntimeName | undefined = opts.runtimeName;
-  let phaseRuntimes: Record<string, { runtime: string; model?: string }> | undefined;
+  let phaseRuntimes: Record<string, { runtime?: string; model?: string; profile?: string }> | undefined;
+  let runtimeProfiles: Record<string, import('./types.js').RuntimeProfile> | undefined;
   let agentMcpServers: Record<string, unknown> | undefined;
   try {
     if (configExists()) {
@@ -145,6 +146,9 @@ export async function buildPipelineConfig(opts: {
       }
       if (cfg.phaseRuntimes) {
         phaseRuntimes = cfg.phaseRuntimes;
+      }
+      if (cfg.runtimeProfiles) {
+        runtimeProfiles = cfg.runtimeProfiles;
       }
       if (cfg.agentMcpServers) {
         agentMcpServers = cfg.agentMcpServers;
@@ -168,6 +172,7 @@ export async function buildPipelineConfig(opts: {
     runtimeName,
     phaseRuntimeOverrides: opts.phaseRuntimeOverrides,
     phaseRuntimes,
+    runtimeProfiles,
     agentMcpServers,
     pipelineMode: opts.pipelineMode,
   };

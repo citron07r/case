@@ -94,7 +94,6 @@ export async function handler(argv: string[]): Promise<number> {
   if (runtimeName === false) return 1;
 
   const phaseRuntimeOverrides = resolvePhaseRuntimeFlags(values);
-  if (phaseRuntimeOverrides === false) return 1;
 
   const pipelineMode = resolvePipelineModeFlag(values['pipeline-mode'] as string | undefined);
   if (pipelineMode === false) return 1;
@@ -142,11 +141,18 @@ Options:
   --dry-run               Validate without spawning agents
   --fresh                 Ignore existing task state and start clean
   --tui                   Launch full-screen TUI mode
-  --scout-runtime <name>      Override runtime for the scout phase
-  --implement-runtime <name>  Override runtime for the implement phase
-  --verify-runtime <name>     Override runtime for the verify phase
-  --review-runtime <name>     Override runtime for the review phase
-  --pipeline-mode <mode>      "native" (single runtime) or "multi" (per-phase dispatch)
+  --scout-runtime <name>      Override runtime (or profile) for the scout phase
+  --implement-runtime <name>  Override runtime (or profile) for the implement phase
+  --verify-runtime <name>     Override runtime (or profile) for the verify phase
+  --review-runtime <name>     Override runtime (or profile) for the review phase
+  --pipeline-mode <mode>      "single" (one runtime for all phases) or "multi" (per-phase dispatch)
+
+  Per-phase flags accept a runtime name or a "runtimeProfiles" key from
+  config.json — a profile pins a runtime + model + env (API key / OAuth home),
+  so the same runtime can serve several agents with different credentials.
+  Runtimes verified end-to-end: pi, claude-code, codex, droid.
+  Experimental (docs-based, unverified locally): junie, cursor, gemini, gemini-sdk, openai-sdk.
+  gemini has no headless session resume — each phase starts a fresh session.
   --isolated                  Run the pipeline in a dedicated git worktree (concurrent-safe)
   --help, -h              Show this help
 `;
@@ -170,7 +176,6 @@ async function runTaskFlow(values: Record<string, unknown>): Promise<number> {
   if (runtimeName === false) return 1;
 
   const phaseRuntimeOverrides = resolvePhaseRuntimeFlags(values);
-  if (phaseRuntimeOverrides === false) return 1;
 
   const pipelineMode = resolvePipelineModeFlag(values['pipeline-mode'] as string | undefined);
   if (pipelineMode === false) return 1;
@@ -217,23 +222,19 @@ function resolveRuntimeFlag(raw: string | undefined): RuntimeName | null | false
 }
 
 /**
- * Validate per-phase runtime override flags.
- * Returns the overrides map, null if none provided, or false on validation error.
+ * Collect per-phase runtime override flags. A value may be a runtime name or
+ * a `runtimeProfiles` key from config.json — profile keys are validated at
+ * dispatch time by the phase runtime resolver (config is not loaded yet here).
+ * Returns the overrides map, or null if none provided.
  */
-function resolvePhaseRuntimeFlags(
-  values: Record<string, unknown>,
-): Partial<Record<OverridablePhase, RuntimeName>> | null | false {
+function resolvePhaseRuntimeFlags(values: Record<string, unknown>): Partial<Record<OverridablePhase, string>> | null {
   const phases: OverridablePhase[] = ['scout', 'implement', 'verify', 'review'];
-  const overrides: Partial<Record<OverridablePhase, RuntimeName>> = {};
+  const overrides: Partial<Record<OverridablePhase, string>> = {};
   let hasAny = false;
 
   for (const phase of phases) {
     const raw = values[`${phase}-runtime`] as string | undefined;
     if (raw) {
-      if (!isValidRuntimeName(raw)) {
-        process.stderr.write(`Error: --${phase}-runtime must be one of: ${RUNTIME_NAMES.join(', ')}\n`);
-        return false;
-      }
       overrides[phase] = raw;
       hasAny = true;
     }
@@ -248,8 +249,14 @@ function resolvePhaseRuntimeFlags(
  */
 function resolvePipelineModeFlag(raw: string | undefined): PipelineExecutionMode | null | false {
   if (!raw) return null;
-  if (raw !== 'native' && raw !== 'multi') {
-    process.stderr.write('Error: --pipeline-mode must be "native" or "multi"\n');
+  // 'native' is a deprecated alias for 'single' — it predates the
+  // `ca setup --mode native` templates and the overloaded name confused both.
+  if (raw === 'native') {
+    process.stderr.write('Warning: --pipeline-mode native is deprecated; use "single"\n');
+    return 'single';
+  }
+  if (raw !== 'single' && raw !== 'multi') {
+    process.stderr.write('Error: --pipeline-mode must be "single" or "multi"\n');
     return false;
   }
   return raw;

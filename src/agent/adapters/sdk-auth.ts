@@ -49,8 +49,10 @@ export function resolveAnthropicAuth(env: Env = process.env): ResolvedSdkAuth {
       },
     };
   }
-  // Empty options → the SDK reads ANTHROPIC_API_KEY itself.
-  return { kind: 'apiKey', options: {} };
+  // Pass the key explicitly so runtime-profile env overrides apply; the SDK
+  // would otherwise only read the process environment.
+  const apiKey = env.ANTHROPIC_API_KEY;
+  return { kind: 'apiKey', options: apiKey ? { apiKey } : {} };
 }
 
 /**
@@ -58,8 +60,7 @@ export function resolveAnthropicAuth(env: Env = process.env): ResolvedSdkAuth {
  * (OAuth), else use a Gemini Developer API key.
  */
 export function resolveGeminiAuth(env: Env = process.env): ResolvedSdkAuth {
-  const useVertex =
-    env.GOOGLE_GENAI_USE_VERTEXAI === 'true' || Boolean(env.GOOGLE_APPLICATION_CREDENTIALS);
+  const useVertex = env.GOOGLE_GENAI_USE_VERTEXAI === 'true' || Boolean(env.GOOGLE_APPLICATION_CREDENTIALS);
   if (useVertex) {
     return {
       kind: 'oauth',
@@ -78,6 +79,8 @@ export function resolveGeminiAuth(env: Env = process.env): ResolvedSdkAuth {
  * Resolve OpenAI SDK auth. No OAuth path is available for the public API, so
  * this always uses an API key (`OPENAI_API_KEY`, read by the SDK).
  */
-export function resolveOpenAiAuth(_env: Env = process.env): ResolvedSdkAuth {
-  return { kind: 'apiKey', options: {} };
+export function resolveOpenAiAuth(env: Env = process.env): ResolvedSdkAuth {
+  // Pass the key explicitly so runtime-profile env overrides apply.
+  const apiKey = env.OPENAI_API_KEY;
+  return { kind: 'apiKey', options: apiKey ? { apiKey } : {} };
 }

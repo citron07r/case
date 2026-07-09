@@ -16,7 +16,7 @@ import { getCurrentPromptVersions, findPriorRunId } from './versioning/prompt-tr
 import { EventAppender } from './events/appender.js';
 import { generatePlan } from './events/plan.js';
 import { projectMetrics } from './events/projections.js';
-import { createRuntime } from './agent/adapters/registry.js';
+import { createRuntime, isValidRuntimeName } from './agent/adapters/registry.js';
 import { createLogger } from './util/logger.js';
 import { buildGraph } from './dag/builder.js';
 import { executeGraph, type ExecuteGraphContext } from './dag/executor.js';
@@ -167,9 +167,11 @@ async function runPipelineBody(
     try {
       const diskSessions = await loadSessions(config.dataDir, task.id);
       // Only restore sessions that aren't already in the pool (event log wins)
-      for (const [runtime, sessionId] of Object.entries(diskSessions)) {
-        if (!pool.hasSession(runtime as any)) {
-          pool.restore({ [runtime]: sessionId });
+      for (const [key, sessionId] of Object.entries(diskSessions)) {
+        // Keys are runtime names or profile names from config.runtimeProfiles.
+        const isKnownKey = isValidRuntimeName(key) || Boolean(config.runtimeProfiles?.[key]);
+        if (isKnownKey && !pool.hasSession(key)) {
+          pool.restore({ [key]: sessionId });
         }
       }
     } catch {
@@ -233,31 +235,37 @@ async function runPipelineBody(
       // Resolve the runtime for this phase before dispatch
       const phaseResolution = resolvePhaseRuntime(
         node.phase,
-        (config.phaseRuntimeOverrides ?? {}) as Partial<Record<OverridablePhase, any>>,
+        (config.phaseRuntimeOverrides ?? {}) as Partial<Record<OverridablePhase, string>>,
         config.phaseRuntimes ?? {},
         detectedRuntimes,
         config.runtimeName,
         config.pipelineMode,
+        config.runtimeProfiles ?? {},
       );
 
       const usePoolForResolvedRuntime =
         hasMultiRuntime || (!hadInjectedRuntime && phaseResolution.runtime !== singleRuntimeName);
 
-      // Choose the adapter: resolved-runtime dispatch uses the pool; legacy
-      // single-runtime keeps the original config.runtime.
-      const phaseAdapter = usePoolForResolvedRuntime ? pool.getAdapter(phaseResolution.runtime) : originalRuntime;
+      // Choose the adapter: resolved-runtime dispatch uses the pool (keyed by
+      // profile name when one applies, so two profiles on the same runtime
+      // stay independent); legacy single-runtime keeps the original
+      // config.runtime.
+      const phaseAdapter = usePoolForResolvedRuntime
+        ? pool.getAdapter(phaseResolution.key, phaseResolution.runtime)
+        : originalRuntime;
 
-      // Pass session ID from pool for session continuity (same runtime
+      // Pass session ID from pool for session continuity (same profile/runtime
       // running multiple phases resumes the conversation).
-      const existingSessionId = pool.getSessionId(phaseResolution.runtime);
+      const existingSessionId = pool.getSessionId(phaseResolution.key);
 
-      // Wrap the adapter to inject model/sessionId into spawn options and
+      // Wrap the adapter to inject model/sessionId/env into spawn options and
       // capture the returned sessionId — avoids modifying every phase runner.
       let capturedSessionId: string | undefined;
       config.runtime = {
         spawn: async (options) => {
           const enriched = { ...options };
           if (phaseResolution.model) enriched.model = phaseResolution.model;
+          if (phaseResolution.env) enriched.env = phaseResolution.env;
           if (existingSessionId) enriched.sessionId = existingSessionId;
           if (config.agentMcpServers) enriched.mcpServers = config.agentMcpServers;
           // Retry transient failures (timeouts, rate limits, dropped sockets)
@@ -292,14 +300,14 @@ async function runPipelineBody(
 
       // Capture session state after phase completes
       if (capturedSessionId) {
-        pool.recordSession(phaseResolution.runtime, capturedSessionId);
+        pool.recordSession(phaseResolution.key, capturedSessionId);
 
         // Emit phase_session event for crash recovery
         try {
           await appender.append({
             event: 'phase_session',
             phase: node.phase,
-            runtime: phaseResolution.runtime,
+            runtime: phaseResolution.key,
             sessionId: capturedSessionId,
           });
         } catch {

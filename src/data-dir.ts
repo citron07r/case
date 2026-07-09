@@ -47,12 +47,25 @@ export interface CaseConfig {
    * ```json
    * {
    *   "scout": { "runtime": "claude-sdk", "model": "claude-haiku-4-5" },
-   *   "implement": { "runtime": "junie" },
+   *   "implement": { "profile": "droid-impl" },
    *   "verify": { "runtime": "codex", "model": "o3" }
    * }
    * ```
    */
-  phaseRuntimes?: Record<string, { runtime: string; model?: string }>;
+  phaseRuntimes?: Record<string, { runtime?: string; model?: string; profile?: string }>;
+  /**
+   * Named runtime instances. The same runtime can appear under several
+   * profiles with different models and env (API keys, OAuth account
+   * selectors like CODEX_HOME/CLAUDE_CONFIG_DIR). `$VAR` env values resolve
+   * from the parent environment at spawn time. Example:
+   * ```json
+   * {
+   *   "droid-impl": { "runtime": "droid", "model": "claude-opus-4-8", "env": { "FACTORY_API_KEY": "$DROID_KEY_2" } },
+   *   "cc-review": { "runtime": "claude-code", "model": "claude-sonnet-5" }
+   * }
+   * ```
+   */
+  runtimeProfiles?: Record<string, import('./types.js').RuntimeProfile>;
   /**
    * Opt-in MCP servers exposed to spawned agents that support `--mcp-config`
    * (currently Claude Code). Same shape as a `.mcp.json` `mcpServers` map.

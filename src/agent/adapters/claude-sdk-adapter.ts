@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { loadSystemPrompt } from '../prompt-loader.js';
-import { policyForAgent } from './cli-base-adapter.js';
+import { policyForAgent, resolveProfileEnv } from './cli-base-adapter.js';
 import { getToolDefinitions, executeTool } from './sdk-tools.js';
 import { saveMessages, loadMessages } from './sdk-message-store.js';
 import { resolveAnthropicAuth } from './sdk-auth.js';
@@ -37,10 +37,12 @@ export class ClaudeSdkAdapter implements CaseAgentRuntime {
   /**
    * Get (or lazily create) the Anthropic client, preferring a Claude Code OAuth
    * subscription token over `ANTHROPIC_API_KEY` (see {@link resolveAnthropicAuth}).
+   * Profile env overrides take precedence over the process environment, so a
+   * profile can pin its own key; the pool keeps one adapter per profile.
    */
-  private getClient(): Anthropic {
+  private getClient(envOverrides?: Record<string, string>): Anthropic {
     if (!this.client) {
-      const { options } = resolveAnthropicAuth();
+      const { options } = resolveAnthropicAuth({ ...process.env, ...resolveProfileEnv(envOverrides) });
       this.client = new Anthropic(options);
     }
     return this.client;
@@ -56,7 +58,11 @@ export class ClaudeSdkAdapter implements CaseAgentRuntime {
     try {
       systemPrompt = await loadSystemPrompt(options.packageRoot, options.agentName);
     } catch (err) {
-      return this.failedResult(start, options.agentName, `Failed to load system prompt: ${err instanceof Error ? err.message : String(err)}`);
+      return this.failedResult(
+        start,
+        options.agentName,
+        `Failed to load system prompt: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
 
     const tools = this.buildSdkTools(policy);
@@ -86,7 +92,7 @@ export class ClaudeSdkAdapter implements CaseAgentRuntime {
     const toolTimers = new Map<string, number>();
 
     try {
-      const client = this.getClient();
+      const client = this.getClient(options.env);
       // Agentic tool loop — mirrors PI adapter pattern
       while (true) {
         const response = await client.messages.create(
@@ -105,9 +111,7 @@ export class ClaudeSdkAdapter implements CaseAgentRuntime {
         if (options.onHeartbeat) options.onHeartbeat(Date.now() - start);
 
         // Extract text from response
-        const textBlocks = response.content.filter(
-          (b): b is Anthropic.TextBlock => b.type === 'text',
-        );
+        const textBlocks = response.content.filter((b): b is Anthropic.TextBlock => b.type === 'text');
         for (const block of textBlocks) {
           responseText += block.text;
         }
@@ -126,9 +130,7 @@ export class ClaudeSdkAdapter implements CaseAgentRuntime {
 
         // Tool use: execute tool calls locally
         if (response.stop_reason === 'tool_use') {
-          const toolBlocks = response.content.filter(
-            (b): b is Anthropic.ToolUseBlock => b.type === 'tool_use',
-          );
+          const toolBlocks = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
 
           // Push assistant message with the tool_use blocks
           messages.push({ role: 'assistant', content: response.content as Anthropic.ContentBlockParam[] });

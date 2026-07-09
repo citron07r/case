@@ -10,7 +10,14 @@ import { runCommand } from '../util/run-command.js';
 import { createStructuredLogRenderer } from '../render/structured-log.js';
 import { formatSetupStep } from '../render/format.js';
 import type { Notifier } from '../notify.js';
-import type { IssueContext, PipelineMode, PipelinePhase, TaskCreateRequest, EvidenceStrategy, RuntimeName } from '../types.js';
+import type {
+  IssueContext,
+  PipelineMode,
+  PipelinePhase,
+  TaskCreateRequest,
+  EvidenceStrategy,
+  RuntimeName,
+} from '../types.js';
 import { resolveEvidenceStrategy } from '../types.js';
 import type { TaskMatch } from './task-scanner.js';
 import type { PipelineExecutionMode, OverridablePhase } from '../agent/phase-runtime-resolver.js';
@@ -28,8 +35,8 @@ export interface CliOrchestratorOptions {
   /** Runtime adapter name from CLI flag. */
   runtimeName?: RuntimeName;
   /** Per-phase runtime overrides from CLI flags (e.g., --scout-runtime claude-sdk). */
-  phaseRuntimeOverrides?: Partial<Record<OverridablePhase, RuntimeName>>;
-  /** Pipeline execution mode: 'native' (single runtime) or 'multi' (per-phase dispatch). */
+  phaseRuntimeOverrides?: Partial<Record<OverridablePhase, string>>;
+  /** Pipeline execution mode: 'single' (one runtime for all phases) or 'multi' (per-phase dispatch). */
   pipelineMode?: PipelineExecutionMode;
   /** Run the pipeline inside a dedicated git worktree. */
   isolated?: boolean;
@@ -70,8 +77,18 @@ function setupStep(notifier: Notifier, label: string, detail?: string): void {
  *   4. Dispatch to runPipeline()
  */
 export async function runCliOrchestrator(options: CliOrchestratorOptions): Promise<void> {
-  const { argument, mode, dryRun, fresh, caseRoot, renderer, runtimeName, phaseRuntimeOverrides, pipelineMode, isolated } =
-    options;
+  const {
+    argument,
+    mode,
+    dryRun,
+    fresh,
+    caseRoot,
+    renderer,
+    runtimeName,
+    phaseRuntimeOverrides,
+    pipelineMode,
+    isolated,
+  } = options;
 
   const notifier = createStructuredLogRenderer({ mode });
   const setupStartedAt = Date.now();
@@ -94,7 +111,19 @@ export async function runCliOrchestrator(options: CliOrchestratorOptions): Promi
   }
 
   if (match) {
-    return resumeTask(match, detected.path, mode, dryRun, notifier, setupStartedAt, renderer, runtimeName, phaseRuntimeOverrides, pipelineMode, isolated);
+    return resumeTask(
+      match,
+      detected.path,
+      mode,
+      dryRun,
+      notifier,
+      setupStartedAt,
+      renderer,
+      runtimeName,
+      phaseRuntimeOverrides,
+      pipelineMode,
+      isolated,
+    );
   }
 
   // No existing task found — create new or exit
@@ -176,7 +205,7 @@ async function resumeTask(
   setupStartedAt: number,
   renderer?: 'structured' | 'tui',
   runtimeName?: RuntimeName,
-  phaseRuntimeOverrides?: Partial<Record<OverridablePhase, RuntimeName>>,
+  phaseRuntimeOverrides?: Partial<Record<OverridablePhase, string>>,
   pipelineMode?: PipelineExecutionMode,
   isolated?: boolean,
 ): Promise<void> {

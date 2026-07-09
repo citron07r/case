@@ -127,7 +127,13 @@ describe('OpenAiSdkAdapter', () => {
     const dirs = makeDirs();
     await setupDirs(dirs);
     const sessionPath = join(dirs.dataDir, 'sdk-messages-openai-sdk.json');
-    await writeFile(sessionPath, JSON.stringify([{ role: 'system', content: 'prev' }, { role: 'user', content: 'earlier' }]));
+    await writeFile(
+      sessionPath,
+      JSON.stringify([
+        { role: 'system', content: 'prev' },
+        { role: 'user', content: 'earlier' },
+      ]),
+    );
     const { client, create } = mockClient([finalResponse(AGENT_RESULT_TEXT)]);
     try {
       await new OpenAiSdkAdapter(client).spawn(makeOptions(dirs, { sessionId: sessionPath }));

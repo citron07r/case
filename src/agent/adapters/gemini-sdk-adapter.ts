@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { loadSystemPrompt } from '../prompt-loader.js';
-import { policyForAgent } from './cli-base-adapter.js';
+import { policyForAgent, resolveProfileEnv } from './cli-base-adapter.js';
 import { getGeminiToolDefinitions, executeTool } from './sdk-tools.js';
 import { saveMessages, loadMessages } from './sdk-message-store.js';
 import { resolveGeminiAuth } from './sdk-auth.js';
@@ -56,9 +56,9 @@ export class GeminiSdkAdapter implements CaseAgentRuntime {
    * Get (or lazily create) the GoogleGenAI client, preferring Vertex AI + ADC
    * (OAuth) over a Gemini API key (see {@link resolveGeminiAuth}).
    */
-  private getClient(): GoogleGenAiLike {
+  private getClient(envOverrides?: Record<string, string>): GoogleGenAiLike {
     if (!this.client) {
-      const { options } = resolveGeminiAuth();
+      const { options } = resolveGeminiAuth({ ...process.env, ...resolveProfileEnv(envOverrides) });
       this.client = new GoogleGenAI(options) as unknown as GoogleGenAiLike;
     }
     return this.client;
@@ -74,7 +74,11 @@ export class GeminiSdkAdapter implements CaseAgentRuntime {
     try {
       systemPrompt = await loadSystemPrompt(options.packageRoot, options.agentName);
     } catch (err) {
-      return failedSdkResult(RUNTIME_LABEL, `Failed to load system prompt: ${err instanceof Error ? err.message : String(err)}`, Date.now() - start);
+      return failedSdkResult(
+        RUNTIME_LABEL,
+        `Failed to load system prompt: ${err instanceof Error ? err.message : String(err)}`,
+        Date.now() - start,
+      );
     }
 
     const functionDeclarations = getGeminiToolDefinitions(policy);
@@ -95,7 +99,7 @@ export class GeminiSdkAdapter implements CaseAgentRuntime {
     let responseText = '';
 
     try {
-      const client = this.getClient();
+      const client = this.getClient(options.env);
       for (let i = 0; i < MAX_ITERATIONS; i++) {
         const response = await client.models.generateContent({
           model,

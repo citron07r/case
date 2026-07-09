@@ -2,7 +2,13 @@ import { describe, it, expect, beforeEach, afterAll } from 'bun:test';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { CliRuntimeAdapter, policyForAgent, extractSessionId, unwrapCliJsonOutput } from '../agent/adapters/cli-base-adapter.js';
+import {
+  CliRuntimeAdapter,
+  policyForAgent,
+  extractSessionId,
+  unwrapCliJsonOutput,
+  resolveProfileEnv,
+} from '../agent/adapters/cli-base-adapter.js';
 import type { SpawnAgentOptions } from '../types.js';
 import type { WorkspacePolicy } from '../agent/runtime.js';
 
@@ -13,12 +19,7 @@ class TestCliAdapter extends CliRuntimeAdapter {
     return 'echo';
   }
 
-  buildArgs(
-    prompt: string,
-    _systemPrompt: string,
-    _options: SpawnAgentOptions,
-    _policy: WorkspacePolicy,
-  ): string[] {
+  buildArgs(prompt: string, _systemPrompt: string, _options: SpawnAgentOptions, _policy: WorkspacePolicy): string[] {
     // echo outputs the prompt text to stdout
     return [prompt];
   }
@@ -144,14 +145,7 @@ describe('CliRuntimeAdapter', () => {
         }
 
         buildArgs(): string[] {
-          return [
-            '-c',
-            [
-              "echo 'no delimiter here'",
-              "echo 'auth failed: token expired' 1>&2",
-              'exit 1',
-            ].join('; '),
-          ];
+          return ['-c', ["echo 'no delimiter here'", "echo 'auth failed: token expired' 1>&2", 'exit 1'].join('; ')];
         }
       }
 
@@ -316,8 +310,12 @@ describe('CliRuntimeAdapter', () => {
     it('can be overridden by subclass', () => {
       class JsonAdapter extends CliRuntimeAdapter {
         override readonly supportsJsonOutput = true;
-        getCommand(): string { return 'echo'; }
-        buildArgs(): string[] { return ['{}']; }
+        getCommand(): string {
+          return 'echo';
+        }
+        buildArgs(): string[] {
+          return ['{}'];
+        }
       }
       const adapter = new JsonAdapter();
       expect(adapter.supportsJsonOutput).toBe(true);
@@ -342,7 +340,9 @@ describe('CliRuntimeAdapter', () => {
 
       class JsonEnvelopeAdapter extends CliRuntimeAdapter {
         override readonly supportsJsonOutput = true;
-        getCommand(): string { return 'bash'; }
+        getCommand(): string {
+          return 'bash';
+        }
         buildArgs(): string[] {
           // printf to avoid echo interpretation of escape sequences
           return ['-c', `printf '%s' ${JSON.stringify(envelope)}`];
@@ -373,7 +373,9 @@ describe('CliRuntimeAdapter', () => {
 
       class NdjsonAdapter extends CliRuntimeAdapter {
         override readonly supportsJsonOutput = true;
-        getCommand(): string { return 'bash'; }
+        getCommand(): string {
+          return 'bash';
+        }
         buildArgs(): string[] {
           // Use echo to produce actual newline-separated lines
           return ['-c', `echo '${line1.replace(/'/g, "'\\''")}'; echo '${line2.replace(/'/g, "'\\''")}'`];
@@ -391,10 +393,15 @@ describe('CliRuntimeAdapter', () => {
     it('falls back to raw stdout parsing when JSON has no result field', async () => {
       class NoResultFieldAdapter extends CliRuntimeAdapter {
         override readonly supportsJsonOutput = true;
-        getCommand(): string { return 'bash'; }
+        getCommand(): string {
+          return 'bash';
+        }
         buildArgs(): string[] {
           // Output is not a JSON envelope (no `result` field) — just raw text with AGENT_RESULT
-          return ['-c', `printf '<<<AGENT_RESULT\n{"status":"completed","summary":"fallback","artifacts":{},"error":null}\nAGENT_RESULT>>>'`];
+          return [
+            '-c',
+            `printf '<<<AGENT_RESULT\n{"status":"completed","summary":"fallback","artifacts":{},"error":null}\nAGENT_RESULT>>>'`,
+          ];
         }
       }
 
@@ -411,9 +418,14 @@ describe('CliRuntimeAdapter', () => {
       // pass stdout directly to parseAgentResult without any envelope unwrapping
       class TextAdapter extends CliRuntimeAdapter {
         override readonly supportsJsonOutput = false;
-        getCommand(): string { return 'bash'; }
+        getCommand(): string {
+          return 'bash';
+        }
         buildArgs(): string[] {
-          return ['-c', 'printf \'<<<AGENT_RESULT\n{"status":"completed","summary":"text mode","artifacts":{},"error":null}\nAGENT_RESULT>>>\''];
+          return [
+            '-c',
+            'printf \'<<<AGENT_RESULT\n{"status":"completed","summary":"text mode","artifacts":{},"error":null}\nAGENT_RESULT>>>\'',
+          ];
         }
       }
 
@@ -466,11 +478,7 @@ describe('extractSessionId', () => {
   });
 
   it('handles mixed JSON and non-JSON lines', () => {
-    const output = [
-      'Starting agent...',
-      JSON.stringify({ session_id: 'found-it' }),
-      'Done.',
-    ].join('\n');
+    const output = ['Starting agent...', JSON.stringify({ session_id: 'found-it' }), 'Done.'].join('\n');
     expect(extractSessionId(output)).toBe('found-it');
   });
 
@@ -610,5 +618,24 @@ describe('unwrapCliJsonOutput', () => {
     expect(result.text).toBe(assistantText);
     expect(result.text).toContain('\n');
     expect(result.sessionId).toBe('special-chars');
+  });
+});
+
+describe('resolveProfileEnv', () => {
+  it('returns literals as-is and resolves $VAR indirections from the parent env', () => {
+    process.env.CASE_TEST_SECRET = 'from-parent';
+    try {
+      expect(resolveProfileEnv({ A: 'literal', B: '$CASE_TEST_SECRET' })).toEqual({
+        A: 'literal',
+        B: 'from-parent',
+      });
+    } finally {
+      delete process.env.CASE_TEST_SECRET;
+    }
+  });
+
+  it('drops unresolvable indirections and handles undefined input', () => {
+    expect(resolveProfileEnv({ A: '$CASE_TEST_MISSING_VAR' })).toEqual({});
+    expect(resolveProfileEnv(undefined)).toEqual({});
   });
 });

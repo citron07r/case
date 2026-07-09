@@ -117,7 +117,7 @@ describe('RuntimePool', () => {
       const pool = new RuntimePool();
       pool.restore({
         'claude-code': 'cc-session',
-        'codex': 'codex-session',
+        codex: 'codex-session',
       });
       expect(pool.getSessionId('claude-code')).toBe('cc-session');
       expect(pool.getSessionId('codex')).toBe('codex-session');
@@ -127,7 +127,7 @@ describe('RuntimePool', () => {
       const pool = new RuntimePool();
       pool.restore({
         'claude-code': 'valid',
-        'codex': '',
+        codex: '',
       });
       expect(pool.getSessionId('claude-code')).toBe('valid');
       expect(pool.hasSession('codex')).toBe(false);
@@ -194,5 +194,25 @@ describe('RuntimePool', () => {
       pool.getAdapter('junie');
       expect(pool.hasAdapter('junie')).toBe(true);
     });
+  });
+});
+
+describe('profile keys', () => {
+  it('keeps distinct adapter instances for two profiles on the same runtime', () => {
+    const pool = new RuntimePool();
+    const a = pool.getAdapter('droid-impl', 'droid');
+    const b = pool.getAdapter('droid-scout', 'droid');
+    expect(a).not.toBe(b);
+    expect(pool.hasAdapter('droid-impl')).toBe(true);
+    expect(pool.hasAdapter('droid-scout')).toBe(true);
+  });
+
+  it('tracks sessions independently per profile key', () => {
+    const pool = new RuntimePool();
+    pool.recordSession('droid-impl', 'sess-1');
+    pool.recordSession('droid-scout', 'sess-2');
+    expect(pool.getSessionId('droid-impl')).toBe('sess-1');
+    expect(pool.getSessionId('droid-scout')).toBe('sess-2');
+    expect(pool.toJSON()).toEqual({ 'droid-impl': 'sess-1', 'droid-scout': 'sess-2' });
   });
 });
