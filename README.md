@@ -300,17 +300,29 @@ Or in `~/.config/case/config.json`:
 ```json
 {
   "runtimeProfiles": {
-    "droid-scout": { "runtime": "droid", "model": "claude-haiku-4-5", "env": { "FACTORY_API_KEY": "$DROID_KEY_1" } },
-    "droid-impl": { "runtime": "droid", "model": "claude-opus-4-8", "env": { "FACTORY_API_KEY": "$DROID_KEY_2" } },
-    "cc-review": { "runtime": "claude-code", "model": "claude-sonnet-5" }
+    "droid-scout": {
+      "runtime": "droid",
+      "model": "claude-haiku-4-5",
+      "reasoningEffort": "low",
+      "env": { "FACTORY_API_KEY": "$DROID_KEY_1" }
+    },
+    "droid-impl": {
+      "runtime": "droid",
+      "model": "claude-opus-4-8",
+      "reasoningEffort": "high",
+      "env": { "FACTORY_API_KEY": "$DROID_KEY_2" }
+    },
+    "cc-review": { "runtime": "claude-code", "model": "claude-sonnet-5", "reasoningEffort": "medium" }
   },
   "phaseRuntimes": {
     "scout": { "profile": "droid-scout" },
     "implement": { "profile": "droid-impl" },
-    "review": { "profile": "cc-review" }
+    "review": { "profile": "cc-review", "reasoningEffort": "high" }
   }
 }
 ```
+
+`reasoningEffort` (per profile, or per phase entry — the entry wins) maps to each runtime's own dial: Claude Code `--effort low|medium|high|xhigh|max`, Codex `model_reasoning_effort` (`minimal|low|medium|high`), Droid `--reasoning-effort low|medium|high`. Antigravity selects effort through the model display name instead (e.g. `"Gemini 3.5 Flash (Low)"` vs `"(High)"`) — use the `model` field. Junie, Cursor, Gemini CLI, and the SDK runtimes have no effort dial and ignore the field. This lets cheap phases (scout) run low-effort while implement/review run high, without changing models.
 
 Profile `env` values starting with `$` resolve from the parent environment at spawn time, so API keys stay out of config.json. The same mechanism selects OAuth accounts for CLIs that key their login to a home directory (`CODEX_HOME` for Codex, `CLAUDE_CONFIG_DIR` for Claude Code), provider keys for the SDK runtimes (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`), and Junie's headless auth (`JUNIE_API_KEY`, plus BYOK keys `JUNIE_ANTHROPIC_API_KEY`/`JUNIE_OPENAI_API_KEY`/`JUNIE_GOOGLE_API_KEY`/`JUNIE_GROK_API_KEY`/`JUNIE_OPENROUTER_API_KEY` with `JUNIE_LLM_PROVIDER`). PI provider/model combos (Anthropic, Google, OpenAI, xAI, …) are configured via the `models` section; PI reads credentials from its own auth store.
 

@@ -65,6 +65,25 @@ describe('CodexAdapter', () => {
       });
     });
 
+    describe('reasoning effort passthrough', () => {
+      it('adds a model_reasoning_effort config override when set', () => {
+        const args = adapter.buildArgs('do', 'sys', makeOptions({ reasoningEffort: 'high' }), 'read-only');
+        const idx = args.indexOf('-c');
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(args[idx + 1]).toBe('model_reasoning_effort="high"');
+      });
+
+      it('works on the resume path too (-c is accepted by exec resume)', () => {
+        const args = adapter.buildArgs(
+          'do',
+          'sys',
+          makeOptions({ sessionId: 't-1', reasoningEffort: 'low' }),
+          'mutable',
+        );
+        expect(args).toContain('model_reasoning_effort="low"');
+      });
+    });
+
     describe('permission mapping', () => {
       it('bypasses the sandbox for mutable (implementer) policy so commits work', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'implementer' }), 'mutable');

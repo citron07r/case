@@ -85,6 +85,20 @@ describe('ClaudeCodeAdapter', () => {
       });
     });
 
+    describe('reasoning effort passthrough', () => {
+      it('adds --effort when options.reasoningEffort is set', () => {
+        const args = adapter.buildArgs('do', 'sys', makeOptions({ reasoningEffort: 'low' }), 'read-only');
+        const idx = args.indexOf('--effort');
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(args[idx + 1]).toBe('low');
+      });
+
+      it('omits --effort when not set', () => {
+        const args = adapter.buildArgs('do', 'sys', makeOptions(), 'read-only');
+        expect(args).not.toContain('--effort');
+      });
+    });
+
     describe('permission mapping', () => {
       it('adds --dangerously-skip-permissions for mutable (implementer) policy', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'implementer' }), 'mutable');

@@ -56,6 +56,15 @@ describe('DroidAdapter', () => {
       expect(args[args.length - 1]).toBe('implement the feature');
     });
 
+    describe('reasoning effort passthrough', () => {
+      it('adds -r when options.reasoningEffort is set', () => {
+        const args = adapter.buildArgs('do', 'sys', makeOptions({ reasoningEffort: 'medium' }), 'read-only');
+        const idx = args.indexOf('-r');
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(args[idx + 1]).toBe('medium');
+      });
+    });
+
     describe('autonomy level mapping', () => {
       it('adds --auto high for mutable (implementer) policy', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'implementer' }), 'mutable');

@@ -136,6 +136,14 @@ export interface RuntimeProfile {
   /** Model ID passed through to the runtime. */
   model?: string;
   /**
+   * Reasoning effort passed through to runtimes that support it:
+   * claude-code (`--effort low|medium|high|xhigh|max`), codex
+   * (`model_reasoning_effort` config), droid (`--reasoning-effort
+   * low|medium|high`). Antigravity encodes effort in the model display name
+   * instead; other runtimes ignore this field.
+   */
+  reasoningEffort?: string;
+  /**
    * Environment overrides for this profile's spawns. Values starting with
    * `$` are resolved from the parent process environment at spawn time so
    * secrets stay out of config.json (e.g. `{ "FACTORY_API_KEY": "$DROID_KEY_1" }`).
@@ -205,7 +213,7 @@ export interface PipelineConfig {
   /** Per-phase runtime overrides from CLI flags (runtime names or profile keys). */
   phaseRuntimeOverrides?: Partial<Record<string, string>>;
   /** Per-phase runtime config from config.json `phaseRuntimes`. */
-  phaseRuntimes?: Record<string, { runtime?: string; model?: string; profile?: string }>;
+  phaseRuntimes?: Record<string, { runtime?: string; model?: string; profile?: string; reasoningEffort?: string }>;
   /** Named runtime profiles from config.json `runtimeProfiles`. */
   runtimeProfiles?: Record<string, RuntimeProfile>;
   /** Pipeline execution mode: 'single' (one runtime for all phases) or 'multi' (per-phase dispatch). */
@@ -380,6 +388,8 @@ export interface SpawnAgentOptions {
    * are resolved from the parent environment at spawn time.
    */
   env?: Record<string, string>;
+  /** Reasoning effort for runtimes that support it (see RuntimeProfile). */
+  reasoningEffort?: string;
 }
 
 export interface SpawnAgentResult {

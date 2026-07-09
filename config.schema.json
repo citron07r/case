@@ -41,6 +41,10 @@
         "properties": {
           "runtime": { "$ref": "#/$defs/runtimeName" },
           "model": { "type": "string" },
+          "reasoningEffort": {
+            "type": "string",
+            "description": "Reasoning effort for runtimes that support it: claude-code (low|medium|high|xhigh|max), codex (minimal|low|medium|high), droid (low|medium|high). Antigravity encodes effort in the model name."
+          },
           "env": {
             "type": "object",
             "description": "Env overrides for this profile's spawns. Values starting with $ resolve from the parent environment.",
@@ -92,6 +96,10 @@
         "profile": {
           "type": "string",
           "description": "Name of a runtimeProfiles entry; mutually exclusive with runtime."
+        },
+        "reasoningEffort": {
+          "type": "string",
+          "description": "Reasoning effort for runtimes that support it; overrides the profile's value."
         }
       },
       "additionalProperties": false,

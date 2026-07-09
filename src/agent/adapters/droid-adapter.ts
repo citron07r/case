@@ -53,6 +53,11 @@ export class DroidAdapter extends CliRuntimeAdapter {
       args.push('-m', options.model);
     }
 
+    // Reasoning effort passthrough (low | medium | high, defaults per model)
+    if (options.reasoningEffort) {
+      args.push('-r', options.reasoningEffort);
+    }
+
     // Autonomy level mapping. Read-only still needs `--auto medium`: droid's
     // flagless default cannot execute commands, but CASE read-only agents run
     // tests and lints (verifier), mirroring Claude Code's Read,Bash allowlist.

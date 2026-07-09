@@ -53,6 +53,13 @@ export class CodexAdapter extends CliRuntimeAdapter {
       args.push('--model', options.model);
     }
 
+    // Reasoning effort passthrough via config override — works on both
+    // `exec` and `exec resume` (which rejects most dedicated flags but
+    // always accepts `-c`).
+    if (options.reasoningEffort) {
+      args.push('-c', `model_reasoning_effort="${options.reasoningEffort}"`);
+    }
+
     // Sandbox permission mapping. Mutable agents must commit, but Codex's
     // workspace-write sandbox hard-protects `.git` even with writable_roots
     // overrides (verified against codex 0.143.0) — so mutable maps to the
