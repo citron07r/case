@@ -66,18 +66,16 @@ describe('CodexAdapter', () => {
     });
 
     describe('permission mapping', () => {
-      it('adds --sandbox workspace-write for mutable (implementer) policy', () => {
+      it('bypasses the sandbox for mutable (implementer) policy so commits work', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'implementer' }), 'mutable');
-        const idx = args.indexOf('--sandbox');
-        expect(idx).toBeGreaterThanOrEqual(0);
-        expect(args[idx + 1]).toBe('workspace-write');
+        expect(args).toContain('--dangerously-bypass-approvals-and-sandbox');
+        expect(args).not.toContain('--sandbox');
       });
 
-      it('adds --sandbox workspace-write for mutable (retrospective) policy', () => {
+      it('bypasses the sandbox for mutable (retrospective) policy so commits work', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'retrospective' }), 'mutable');
-        const idx = args.indexOf('--sandbox');
-        expect(idx).toBeGreaterThanOrEqual(0);
-        expect(args[idx + 1]).toBe('workspace-write');
+        expect(args).toContain('--dangerously-bypass-approvals-and-sandbox');
+        expect(args).not.toContain('--sandbox');
       });
 
       it('adds --sandbox read-only for read-only (scout) policy', () => {
@@ -123,18 +121,37 @@ describe('CodexAdapter', () => {
 
     it('read-only args have the expected shape (no model)', () => {
       const args = adapter.buildArgs('analyze code', 'sys', makeOptions(), 'read-only');
-      expect(args).toEqual(['exec', '--json', '--sandbox', 'read-only', '-C', '/tmp/repo', 'analyze code']);
+      expect(args).toEqual(['exec', '--json', '--sandbox', 'read-only', '-C', '/tmp/repo', '--', 'analyze code']);
     });
 
     it('mutable args have the expected shape (no model)', () => {
       const args = adapter.buildArgs('fix tests', 'sys', makeOptions(), 'mutable');
-      expect(args).toEqual(['exec', '--json', '--sandbox', 'workspace-write', '-C', '/tmp/repo', 'fix tests']);
+      expect(args).toEqual([
+        'exec',
+        '--json',
+        '--dangerously-bypass-approvals-and-sandbox',
+        '-C',
+        '/tmp/repo',
+        '--',
+        'fix tests',
+      ]);
     });
 
     it('read-only args have the expected shape (with model)', () => {
       const opts = makeOptions({ model: 'o3' });
       const args = adapter.buildArgs('analyze code', 'sys', opts, 'read-only');
-      expect(args).toEqual(['exec', '--json', '--model', 'o3', '--sandbox', 'read-only', '-C', '/tmp/repo', 'analyze code']);
+      expect(args).toEqual([
+        'exec',
+        '--json',
+        '--model',
+        'o3',
+        '--sandbox',
+        'read-only',
+        '-C',
+        '/tmp/repo',
+        '--',
+        'analyze code',
+      ]);
     });
 
     describe('session resume', () => {
@@ -158,8 +175,19 @@ describe('CodexAdapter', () => {
       it('resume args have the expected shape (with model)', () => {
         const opts = makeOptions({ sessionId: 'thread-abc', model: 'o3' });
         const args = adapter.buildArgs('keep going', 'sys', opts, 'read-only');
+        // `exec resume` rejects `--sandbox`/`-C`; sandbox is set via `-c`
+        // config override and cwd comes from the subprocess.
         expect(args).toEqual([
-          'exec', 'resume', '--json', '--model', 'o3', '--sandbox', 'read-only', '-C', '/tmp/repo', 'thread-abc', 'keep going',
+          'exec',
+          'resume',
+          '--json',
+          '--model',
+          'o3',
+          '-c',
+          'sandbox_mode="read-only"',
+          'thread-abc',
+          '--',
+          'keep going',
         ]);
       });
     });

@@ -94,7 +94,11 @@ describe('withRetry', () => {
         calls++;
         return calls < 3 ? makeResult('failed', 'timeout') : makeResult('completed');
       },
-      { delaysMs: [1, 1], maxRetries: 3, onRetry: (attempt, delayMs, reason) => events.push({ attempt, delayMs, reason }) },
+      {
+        delaysMs: [1, 1],
+        maxRetries: 3,
+        onRetry: (attempt, delayMs, reason) => events.push({ attempt, delayMs, reason }),
+      },
     );
     expect(events.length).toBe(2);
     expect(events[0]!.attempt).toBe(1);

@@ -80,7 +80,16 @@ describe('createRuntime', () => {
 describe('RUNTIME_NAMES', () => {
   it('contains all ten runtime names', () => {
     expect(RUNTIME_NAMES).toEqual([
-      'pi', 'claude-sdk', 'claude-code', 'junie', 'codex', 'droid', 'cursor', 'gemini', 'gemini-sdk', 'openai-sdk',
+      'pi',
+      'claude-sdk',
+      'claude-code',
+      'junie',
+      'codex',
+      'droid',
+      'cursor',
+      'gemini',
+      'gemini-sdk',
+      'openai-sdk',
     ]);
   });
 

@@ -34,17 +34,8 @@ export class ClaudeCodeAdapter extends CliRuntimeAdapter {
     return 'claude';
   }
 
-  buildArgs(
-    prompt: string,
-    systemPrompt: string,
-    options: SpawnAgentOptions,
-    policy: WorkspacePolicy,
-  ): string[] {
-    const args: string[] = [
-      '--print',
-      '--output-format', 'json',
-      '--system-prompt', systemPrompt,
-    ];
+  buildArgs(prompt: string, systemPrompt: string, options: SpawnAgentOptions, policy: WorkspacePolicy): string[] {
+    const args: string[] = ['--print', '--output-format', 'json', '--system-prompt', systemPrompt];
 
     // Model passthrough
     if (options.model) {
@@ -67,12 +58,16 @@ export class ClaudeCodeAdapter extends CliRuntimeAdapter {
     if (policy === 'mutable') {
       args.push('--dangerously-skip-permissions');
     } else {
-      args.push('--allowedTools', ['Read', 'Bash', ...readOnlyMcpTools].join(','));
+      // `--allowedTools` is variadic in the Claude CLI and would swallow the
+      // positional prompt; the `=` form keeps it to a single token.
+      args.push(`--allowedTools=${['Read', 'Bash', ...readOnlyMcpTools].join(',')}`);
     }
 
-    // The task prompt is the positional argument.
+    // The task prompt is the positional argument. `--` stops option parsing —
+    // assembled prompts embed agent .md frontmatter and start with `---`,
+    // which the CLI would otherwise reject as an unknown flag.
     // Working directory is set via subprocess cwd (base class), not a CLI flag.
-    args.push(prompt);
+    args.push('--', prompt);
 
     return args;
   }

@@ -1,6 +1,6 @@
 ---
 description: Run the CASE agent pipeline on a GitHub/Linear issue
-argument-hint: "<issue-number-or-url>"
+argument-hint: '<issue-number-or-url>'
 ---
 
 # CASE Pipeline Run

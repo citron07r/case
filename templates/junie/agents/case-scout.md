@@ -1,7 +1,7 @@
 ---
 name: case-scout
 description: Run the CASE scout phase to analyze an issue and produce an implementation plan
-tools: ["Read", "Grep", "Glob", "Bash"]
+tools: ['Read', 'Grep', 'Glob', 'Bash']
 allowPromptArgument: true
 ---
 

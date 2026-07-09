@@ -11,8 +11,11 @@ import type { WorkspacePolicy } from '../runtime.js';
  *
  *  - **mutable** (implementer, retrospective): `--auto high` grants
  *    full autonomy for file writes, shell commands, and system changes
- *  - **read-only** (scout, verifier, reviewer, closer): defaults to
- *    read-only mode when no `--auto` flag is provided
+ *  - **read-only** (scout, verifier, reviewer, closer): `--auto medium`.
+ *    Droid's flagless default blocks command execution entirely, but CASE
+ *    read-only agents must still run test/lint commands (the verifier's whole
+ *    job) — matching Claude Code's read-only `Read,Bash` allowlist. Medium
+ *    permits builds/tests and local git while still blocking pushes.
  *
  * The working directory is set via `--cwd` flag.
  * The system prompt is injected via `--append-system-prompt`.
@@ -39,12 +42,7 @@ export class DroidAdapter extends CliRuntimeAdapter {
     return 'droid';
   }
 
-  buildArgs(
-    prompt: string,
-    systemPrompt: string,
-    options: SpawnAgentOptions,
-    policy: WorkspacePolicy,
-  ): string[] {
+  buildArgs(prompt: string, systemPrompt: string, options: SpawnAgentOptions, policy: WorkspacePolicy): string[] {
     const args: string[] = ['exec'];
 
     // Output format — JSON envelope carries the session id and final message.
@@ -55,10 +53,10 @@ export class DroidAdapter extends CliRuntimeAdapter {
       args.push('-m', options.model);
     }
 
-    // Autonomy level mapping
-    if (policy === 'mutable') {
-      args.push('--auto', 'high');
-    }
+    // Autonomy level mapping. Read-only still needs `--auto medium`: droid's
+    // flagless default cannot execute commands, but CASE read-only agents run
+    // tests and lints (verifier), mirroring Claude Code's Read,Bash allowlist.
+    args.push('--auto', policy === 'mutable' ? 'high' : 'medium');
 
     // Session continuity — continue an existing session when resuming.
     if (options.sessionId) {
@@ -71,8 +69,9 @@ export class DroidAdapter extends CliRuntimeAdapter {
     // Working directory
     args.push('--cwd', options.cwd);
 
-    // The task prompt is the positional argument (last).
-    args.push(prompt);
+    // The task prompt is the positional argument (last). `--` stops option
+    // parsing so prompts starting with `-` are not treated as flags.
+    args.push('--', prompt);
 
     return args;
   }

@@ -73,11 +73,14 @@ describe('loadSessions', () => {
     const dir = join(tempDir, '.case', 'task-2');
     await mkdir(dir, { recursive: true });
     const filePath = join(dir, 'sessions.json');
-    await Bun.write(filePath, JSON.stringify({
-      'claude-code': 'sess-1',
-      codex: null,
-      junie: 'sess-2',
-    }));
+    await Bun.write(
+      filePath,
+      JSON.stringify({
+        'claude-code': 'sess-1',
+        codex: null,
+        junie: 'sess-2',
+      }),
+    );
 
     const sessions = await loadSessions(tempDir, 'task-2');
     expect(sessions['claude-code']).toBe('sess-1');

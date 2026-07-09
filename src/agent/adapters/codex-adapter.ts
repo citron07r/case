@@ -9,8 +9,12 @@ import type { WorkspacePolicy } from '../runtime.js';
  * Uses `codex exec --json` for non-interactive execution with a parseable
  * event stream, and maps workspace policy to Codex's sandbox permission model:
  *
- *  - **mutable** (implementer, retrospective): `--sandbox workspace-write`
- *    allows file mutations within the project workspace
+ *  - **mutable** (implementer, retrospective):
+ *    `--dangerously-bypass-approvals-and-sandbox`. Codex's workspace-write
+ *    sandbox hard-protects `.git` (index.lock cannot be created), which
+ *    blocks the commits mutable agents are required to make. The bypass
+ *    mirrors the trust level of Claude Code's `--dangerously-skip-permissions`
+ *    used for the same policy; pair with `ca run --isolated` for containment.
  *  - **read-only** (scout, verifier, reviewer, closer): `--sandbox read-only`
  *    restricts the agent to read-only file operations
  *
@@ -35,12 +39,7 @@ export class CodexAdapter extends CliRuntimeAdapter {
     return 'codex';
   }
 
-  buildArgs(
-    prompt: string,
-    _systemPrompt: string,
-    options: SpawnAgentOptions,
-    policy: WorkspacePolicy,
-  ): string[] {
+  buildArgs(prompt: string, _systemPrompt: string, options: SpawnAgentOptions, policy: WorkspacePolicy): string[] {
     // Resume an existing session via the `resume` subcommand when we have a
     // prior session ID; otherwise start a fresh `exec` run.
     const args: string[] = options.sessionId ? ['exec', 'resume'] : ['exec'];
@@ -54,15 +53,21 @@ export class CodexAdapter extends CliRuntimeAdapter {
       args.push('--model', options.model);
     }
 
-    // Sandbox permission mapping
+    // Sandbox permission mapping. Mutable agents must commit, but Codex's
+    // workspace-write sandbox hard-protects `.git` even with writable_roots
+    // overrides (verified against codex 0.143.0) — so mutable maps to the
+    // full bypass, matching Claude Code's `--dangerously-skip-permissions`
+    // trust level. The `resume` subcommand rejects `--sandbox` and `-C`; it
+    // only takes `-c` config overrides and inherits the subprocess cwd.
     if (policy === 'mutable') {
-      args.push('--sandbox', 'workspace-write');
+      args.push('--dangerously-bypass-approvals-and-sandbox');
+      if (!options.sessionId) args.push('-C', options.cwd);
+    } else if (options.sessionId) {
+      args.push('-c', 'sandbox_mode="read-only"');
     } else {
       args.push('--sandbox', 'read-only');
+      args.push('-C', options.cwd);
     }
-
-    // Working directory
-    args.push('-C', options.cwd);
 
     // For `resume`, the session id is the positional that precedes the prompt:
     //   codex exec resume [OPTIONS] [SESSION_ID] [PROMPT]
@@ -70,8 +75,10 @@ export class CodexAdapter extends CliRuntimeAdapter {
       args.push(options.sessionId);
     }
 
-    // The task prompt is the final positional argument.
-    args.push(prompt);
+    // The task prompt is the final positional argument. `--` stops option
+    // parsing — assembled prompts start with `---` (agent .md frontmatter),
+    // which clap would otherwise reject as an unexpected argument.
+    args.push('--', prompt);
 
     return args;
   }

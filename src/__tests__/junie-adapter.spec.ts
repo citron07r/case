@@ -90,14 +90,21 @@ describe('JunieAdapter', () => {
 
     it('read-only args have the expected shape (no model/session)', () => {
       const args = adapter.buildArgs('analyze code', 'sys', makeOptions(), 'read-only');
-      expect(args).toEqual(['--output-format', 'json', 'analyze code']);
+      expect(args).toEqual(['--output-format', 'json', '--', 'analyze code']);
     });
 
     it('model + session args have the expected shape', () => {
       const opts = makeOptions({ model: 'gpt-5', sessionId: 'session-xyz' });
       const args = adapter.buildArgs('keep going', 'sys', opts, 'mutable');
       expect(args).toEqual([
-        '--output-format', 'json', '--model', 'gpt-5', '--session-id', 'session-xyz', 'keep going',
+        '--output-format',
+        'json',
+        '--model',
+        'gpt-5',
+        '--session-id',
+        'session-xyz',
+        '--',
+        'keep going',
       ]);
     });
   });
@@ -111,7 +118,11 @@ describe('JunieAdapter', () => {
     const testable = new TestableJunieAdapter();
 
     it('extracts sessionId and result from the JSON envelope', () => {
-      const out = JSON.stringify({ sessionId: 'session-123', taskName: 't', result: '<<<AGENT_RESULT ok AGENT_RESULT>>>' });
+      const out = JSON.stringify({
+        sessionId: 'session-123',
+        taskName: 't',
+        result: '<<<AGENT_RESULT ok AGENT_RESULT>>>',
+      });
       const { text, sessionId } = testable.unwrap(out);
       expect(sessionId).toBe('session-123');
       expect(text).toContain('AGENT_RESULT');

@@ -76,14 +76,23 @@ describe('CursorAdapter', () => {
 
     it('read-only args have the expected shape (always --force)', () => {
       const args = adapter.buildArgs('analyze code', 'sys', makeOptions(), 'read-only');
-      expect(args).toEqual(['-p', '--output-format', 'json', '--force', 'analyze code']);
+      expect(args).toEqual(['-p', '--output-format', 'json', '--force', '--', 'analyze code']);
     });
 
     it('mutable + model + resume args have the expected shape', () => {
       const opts = makeOptions({ model: 'gpt-5', sessionId: 'chat-xyz' });
       const args = adapter.buildArgs('keep going', 'sys', opts, 'mutable');
       expect(args).toEqual([
-        '-p', '--output-format', 'json', '-m', 'gpt-5', '--resume', 'chat-xyz', '--force', 'keep going',
+        '-p',
+        '--output-format',
+        'json',
+        '-m',
+        'gpt-5',
+        '--resume',
+        'chat-xyz',
+        '--force',
+        '--',
+        'keep going',
       ]);
     });
 
@@ -104,7 +113,11 @@ describe('CursorAdapter', () => {
     const testable = new TestableCursorAdapter();
 
     it('extracts text + session_id from a result envelope', () => {
-      const out = JSON.stringify({ type: 'result', result: '<<<AGENT_RESULT done AGENT_RESULT>>>', session_id: 'cur-1' });
+      const out = JSON.stringify({
+        type: 'result',
+        result: '<<<AGENT_RESULT done AGENT_RESULT>>>',
+        session_id: 'cur-1',
+      });
       const { text, sessionId } = testable.unwrap(out);
       expect(text).toContain('AGENT_RESULT');
       expect(sessionId).toBe('cur-1');

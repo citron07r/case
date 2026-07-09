@@ -1,7 +1,7 @@
 ---
 name: case-verifier
 description: Run the CASE verifier phase to validate implementation meets acceptance criteria
-tools: ["Read", "Grep", "Glob", "Bash"]
+tools: ['Read', 'Grep', 'Glob', 'Bash']
 allowPromptArgument: true
 ---
 

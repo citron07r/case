@@ -98,33 +98,25 @@ describe('ClaudeCodeAdapter', () => {
         expect(args).not.toContain('--allowedTools');
       });
 
-      it('adds --allowedTools Read,Bash for read-only (scout) policy', () => {
+      it('adds --allowedTools=Read,Bash for read-only (scout) policy', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'scout' }), 'read-only');
         expect(args).not.toContain('--dangerously-skip-permissions');
-        const idx = args.indexOf('--allowedTools');
-        expect(idx).toBeGreaterThanOrEqual(0);
-        expect(args[idx + 1]).toBe('Read,Bash');
+        expect(args).toContain('--allowedTools=Read,Bash');
       });
 
-      it('adds --allowedTools Read,Bash for read-only (verifier) policy', () => {
+      it('adds --allowedTools=Read,Bash for read-only (verifier) policy', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'verifier' }), 'read-only');
-        const idx = args.indexOf('--allowedTools');
-        expect(idx).toBeGreaterThanOrEqual(0);
-        expect(args[idx + 1]).toBe('Read,Bash');
+        expect(args).toContain('--allowedTools=Read,Bash');
       });
 
-      it('adds --allowedTools Read,Bash for read-only (reviewer) policy', () => {
+      it('adds --allowedTools=Read,Bash for read-only (reviewer) policy', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'reviewer' }), 'read-only');
-        const idx = args.indexOf('--allowedTools');
-        expect(idx).toBeGreaterThanOrEqual(0);
-        expect(args[idx + 1]).toBe('Read,Bash');
+        expect(args).toContain('--allowedTools=Read,Bash');
       });
 
-      it('adds --allowedTools Read,Bash for read-only (closer) policy', () => {
+      it('adds --allowedTools=Read,Bash for read-only (closer) policy', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'closer' }), 'read-only');
-        const idx = args.indexOf('--allowedTools');
-        expect(idx).toBeGreaterThanOrEqual(0);
-        expect(args[idx + 1]).toBe('Read,Bash');
+        expect(args).toContain('--allowedTools=Read,Bash');
       });
     });
 
@@ -238,7 +230,9 @@ describe('ClaudeCodeAdapter', () => {
 
       // Use a subclass that emits the JSON envelope via bash instead of claude CLI
       class MockClaudeAdapter extends CC {
-        getCommand(): string { return 'bash'; }
+        getCommand(): string {
+          return 'bash';
+        }
         override buildArgs(): string[] {
           return ['-c', `printf '%s' ${JSON.stringify(jsonEnvelope)}`];
         }
@@ -300,7 +294,9 @@ describe('ClaudeCodeAdapter', () => {
       });
 
       class MockClaudeAdapter extends CC {
-        getCommand(): string { return 'bash'; }
+        getCommand(): string {
+          return 'bash';
+        }
         override buildArgs(): string[] {
           return ['-c', `printf '%s' ${JSON.stringify(jsonEnvelope)}`];
         }
@@ -343,9 +339,8 @@ describe('ClaudeCodeAdapter', () => {
       const args = adapter.buildArgs('do', 'sys', makeOptions({ mcpServers: servers }), 'read-only');
       expect(args).toContain('--mcp-config');
       expect(args).toContain('--strict-mcp-config');
-      const idx = args.indexOf('--allowedTools');
-      expect(args[idx + 1]).toBe(
-        [
+      expect(args).toContain(
+        `--allowedTools=${[
           'Read',
           'Bash',
           'mcp__RepoPromptCE__get_file_tree',
@@ -353,20 +348,29 @@ describe('ClaudeCodeAdapter', () => {
           'mcp__RepoPromptCE__read_file',
           'mcp__RepoPromptCE__file_search',
           'mcp__RepoPromptCE__git',
-        ].join(','),
+        ].join(',')}`,
       );
     });
 
     it('does not expose non-RepoPrompt MCP servers to read-only agents', () => {
-      const args = adapter.buildArgs('do', 'sys', makeOptions({ mcpServers: { Custom: servers.RepoPromptCE } }), 'read-only');
+      const args = adapter.buildArgs(
+        'do',
+        'sys',
+        makeOptions({ mcpServers: { Custom: servers.RepoPromptCE } }),
+        'read-only',
+      );
       expect(args).not.toContain('--mcp-config');
       expect(args).not.toContain('--strict-mcp-config');
-      const idx = args.indexOf('--allowedTools');
-      expect(args[idx + 1]).toBe('Read,Bash');
+      expect(args).toContain('--allowedTools=Read,Bash');
     });
 
     it('passes --mcp-config inline JSON + --strict-mcp-config for mutable agents', () => {
-      const args = adapter.buildArgs('do', 'sys', makeOptions({ agentName: 'implementer', mcpServers: servers }), 'mutable');
+      const args = adapter.buildArgs(
+        'do',
+        'sys',
+        makeOptions({ agentName: 'implementer', mcpServers: servers }),
+        'mutable',
+      );
       const idx = args.indexOf('--mcp-config');
       expect(idx).toBeGreaterThanOrEqual(0);
       expect(JSON.parse(args[idx + 1]!)).toEqual({ mcpServers: servers });
@@ -376,12 +380,16 @@ describe('ClaudeCodeAdapter', () => {
     it('omits MCP flags when no mcpServers configured', () => {
       const args = adapter.buildArgs('do', 'sys', makeOptions(), 'read-only');
       expect(args).not.toContain('--mcp-config');
-      const idx = args.indexOf('--allowedTools');
-      expect(args[idx + 1]).toBe('Read,Bash');
+      expect(args).toContain('--allowedTools=Read,Bash');
     });
 
     it('mutable policy still skips permissions (MCP allowed via skip)', () => {
-      const args = adapter.buildArgs('do', 'sys', makeOptions({ agentName: 'implementer', mcpServers: servers }), 'mutable');
+      const args = adapter.buildArgs(
+        'do',
+        'sys',
+        makeOptions({ agentName: 'implementer', mcpServers: servers }),
+        'mutable',
+      );
       expect(args).toContain('--dangerously-skip-permissions');
       expect(args).toContain('--mcp-config');
     });

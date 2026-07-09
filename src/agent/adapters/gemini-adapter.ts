@@ -32,12 +32,7 @@ export class GeminiAdapter extends CliRuntimeAdapter {
     return 'gemini';
   }
 
-  buildArgs(
-    prompt: string,
-    _systemPrompt: string,
-    options: SpawnAgentOptions,
-    _policy: WorkspacePolicy,
-  ): string[] {
+  buildArgs(prompt: string, _systemPrompt: string, options: SpawnAgentOptions, _policy: WorkspacePolicy): string[] {
     const args: string[] = ['--output-format', 'json'];
 
     // Model passthrough

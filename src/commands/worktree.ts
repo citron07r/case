@@ -51,7 +51,8 @@ export async function handler(argv: string[]): Promise<number> {
 
     if (sub === 'create') {
       const [, repoName, taskId, branch] = argv;
-      if (!repoName || !taskId || !branch) return usageError('ca worktree create <repo> <taskId> <branch> [--base <ref>]');
+      if (!repoName || !taskId || !branch)
+        return usageError('ca worktree create <repo> <taskId> <branch> [--base <ref>]');
       const baseIdx = argv.indexOf('--base');
       const baseRef = baseIdx >= 0 ? (argv[baseIdx + 1] ?? 'HEAD') : 'HEAD';
       const repoPath = await resolveRepo(repoName, caseRoot);

@@ -32,11 +32,7 @@ export function sessionStorePath(dataDir: string, taskId: string): string {
  * Writes the runtime→sessionId map to `.case/<taskId>/sessions.json`.
  * Creates parent directories if they don't exist (first run).
  */
-export async function saveSessions(
-  dataDir: string,
-  taskId: string,
-  sessions: Record<string, string>,
-): Promise<void> {
+export async function saveSessions(dataDir: string, taskId: string, sessions: Record<string, string>): Promise<void> {
   const filePath = sessionStorePath(dataDir, taskId);
   await mkdir(dirname(filePath), { recursive: true });
   await writeFile(filePath, JSON.stringify(sessions, null, 2) + '\n');
@@ -48,10 +44,7 @@ export async function saveSessions(
  * Returns the stored runtime→sessionId map, or an empty object when
  * no sessions.json exists (fresh run or pre-session-persistence tasks).
  */
-export async function loadSessions(
-  dataDir: string,
-  taskId: string,
-): Promise<Record<string, string>> {
+export async function loadSessions(dataDir: string, taskId: string): Promise<Record<string, string>> {
   const filePath = sessionStorePath(dataDir, taskId);
   try {
     const raw = await readFile(filePath, 'utf-8');

@@ -28,11 +28,7 @@ export function messageStorePath(dataDir: string, runtimeLabel: string): string 
  * Save the full message history to disk.
  * @returns The path where messages were saved (acts as the session ID).
  */
-export async function saveMessages<T>(
-  dataDir: string,
-  runtimeLabel: string,
-  messages: T[],
-): Promise<string> {
+export async function saveMessages<T>(dataDir: string, runtimeLabel: string, messages: T[]): Promise<string> {
   const filePath = messageStorePath(dataDir, runtimeLabel);
   await mkdir(dirname(filePath), { recursive: true });
   await writeFile(filePath, JSON.stringify(messages, null, 2), 'utf-8');

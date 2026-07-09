@@ -85,7 +85,16 @@ describe('detectAvailableRuntimes', () => {
 
   it('result only contains valid RuntimeName values', async () => {
     const validNames = new Set([
-      'pi', 'claude-sdk', 'claude-code', 'junie', 'codex', 'droid', 'cursor', 'gemini', 'gemini-sdk', 'openai-sdk',
+      'pi',
+      'claude-sdk',
+      'claude-code',
+      'junie',
+      'codex',
+      'droid',
+      'cursor',
+      'gemini',
+      'gemini-sdk',
+      'openai-sdk',
     ]);
     const runtimes = await detectAvailableRuntimes();
     for (const rt of runtimes) {

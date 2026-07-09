@@ -1,7 +1,7 @@
 ---
 name: case-reviewer
 description: Run the CASE reviewer phase to review the PR for quality and correctness
-tools: ["Read", "Grep", "Glob", "Bash"]
+tools: ['Read', 'Grep', 'Glob', 'Bash']
 allowPromptArgument: true
 ---
 

@@ -10,19 +10,19 @@ through the CASE workflow, or use any `ca` commands.
 
 ## Available Commands
 
-| Command | Purpose |
-|---------|---------|
-| `ca run <issue>` | Run the full pipeline (scout → implementer → verifier → reviewer → closer) |
-| `ca run --runtime <name> <issue>` | Run with a specific runtime (pi, claude-code, junie, codex, droid) |
-| `ca session <repo-path>` | Print session context (git state, task state, evidence markers) |
-| `ca status <task.json> <field> [value]` | Read or update a specific field in the task JSON |
-| `ca check` | Run convention checks across repos |
-| `ca check --repo <name>` | Run convention checks for a specific repo |
-| `ca bootstrap <repo>` | Verify a repo is ready for agent work |
-| `ca mark-tested` | Mark the current repo as auto-tested (pipe test output to stdin or pass file arg) |
-| `ca mark-manual-tested` | Mark the current repo as manually tested |
-| `ca mark-reviewed` | Mark the current repo as reviewed |
-| `ca watch <taskSlug>` | Live-tail the task event log for a given task |
+| Command                                 | Purpose                                                                           |
+| --------------------------------------- | --------------------------------------------------------------------------------- |
+| `ca run <issue>`                        | Run the full pipeline (scout → implementer → verifier → reviewer → closer)        |
+| `ca run --runtime <name> <issue>`       | Run with a specific runtime (pi, claude-code, junie, codex, droid)                |
+| `ca session <repo-path>`                | Print session context (git state, task state, evidence markers)                   |
+| `ca status <task.json> <field> [value]` | Read or update a specific field in the task JSON                                  |
+| `ca check`                              | Run convention checks across repos                                                |
+| `ca check --repo <name>`                | Run convention checks for a specific repo                                         |
+| `ca bootstrap <repo>`                   | Verify a repo is ready for agent work                                             |
+| `ca mark-tested`                        | Mark the current repo as auto-tested (pipe test output to stdin or pass file arg) |
+| `ca mark-manual-tested`                 | Mark the current repo as manually tested                                          |
+| `ca mark-reviewed`                      | Mark the current repo as reviewed                                                 |
+| `ca watch <taskSlug>`                   | Live-tail the task event log for a given task                                     |
 
 ## Pipeline Phases
 
@@ -38,6 +38,7 @@ Each phase is an agent with a specific role:
 - **Retrospective**: Captures learnings for future tasks.
 
 The pipeline handles:
+
 - Crash recovery and checkpointing
 - Evidence gates between phases
 - Revision loops when verification fails
@@ -56,12 +57,12 @@ The pipeline handles:
 
 The pipeline can dispatch work through different coding tool runtimes:
 
-| Runtime | Description |
-|---------|-------------|
-| `pi` | Default built-in runtime |
-| `claude-code` | Claude Code CLI |
-| `junie` | JetBrains Junie CLI |
-| `codex` | OpenAI Codex CLI |
-| `droid` | Droid CLI |
+| Runtime       | Description              |
+| ------------- | ------------------------ |
+| `pi`          | Default built-in runtime |
+| `claude-code` | Claude Code CLI          |
+| `junie`       | JetBrains Junie CLI      |
+| `codex`       | OpenAI Codex CLI         |
+| `droid`       | Droid CLI                |
 
 Use `ca run --runtime <name> <issue>` to select a specific runtime.

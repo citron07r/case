@@ -4,11 +4,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  prepareIsolation,
-  rebaseConfigToWorktree,
-  finalizeIsolation,
-} from '../worktree/isolation.js';
+import { prepareIsolation, rebaseConfigToWorktree, finalizeIsolation } from '../worktree/isolation.js';
 import { getWorktreePath } from '../worktree/worktree-ops.js';
 import type { PipelineConfig } from '../types.js';
 

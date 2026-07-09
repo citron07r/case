@@ -34,12 +34,7 @@ export class JunieAdapter extends CliRuntimeAdapter {
     return 'junie';
   }
 
-  buildArgs(
-    prompt: string,
-    _systemPrompt: string,
-    options: SpawnAgentOptions,
-    _policy: WorkspacePolicy,
-  ): string[] {
+  buildArgs(prompt: string, _systemPrompt: string, options: SpawnAgentOptions, _policy: WorkspacePolicy): string[] {
     const args: string[] = ['--output-format', 'json'];
 
     // Model passthrough
@@ -53,7 +48,8 @@ export class JunieAdapter extends CliRuntimeAdapter {
     }
 
     // Positional prompt argument triggers headless (non-interactive) mode.
-    args.push(prompt);
+    // `--` stops option parsing so prompts starting with `-` are not flags.
+    args.push('--', prompt);
 
     return args;
   }

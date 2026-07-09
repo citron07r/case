@@ -71,28 +71,32 @@ describe('DroidAdapter', () => {
         expect(args[idx + 1]).toBe('high');
       });
 
-      it('does NOT add --auto for read-only (scout) policy', () => {
+      it('adds --auto medium for read-only (scout) policy so commands can run', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'scout' }), 'read-only');
         const idx = args.indexOf('--auto');
-        expect(idx).toBe(-1);
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(args[idx + 1]).toBe('medium');
       });
 
-      it('does NOT add --auto for read-only (verifier) policy', () => {
+      it('adds --auto medium for read-only (verifier) policy so tests can run', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'verifier' }), 'read-only');
         const idx = args.indexOf('--auto');
-        expect(idx).toBe(-1);
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(args[idx + 1]).toBe('medium');
       });
 
-      it('does NOT add --auto for read-only (reviewer) policy', () => {
+      it('adds --auto medium for read-only (reviewer) policy', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'reviewer' }), 'read-only');
         const idx = args.indexOf('--auto');
-        expect(idx).toBe(-1);
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(args[idx + 1]).toBe('medium');
       });
 
-      it('does NOT add --auto for read-only (closer) policy', () => {
+      it('adds --auto medium for read-only (closer) policy', () => {
         const args = adapter.buildArgs('do stuff', 'sys', makeOptions({ agentName: 'closer' }), 'read-only');
         const idx = args.indexOf('--auto');
-        expect(idx).toBe(-1);
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(args[idx + 1]).toBe('medium');
       });
     });
 
@@ -106,9 +110,16 @@ describe('DroidAdapter', () => {
     it('read-only args have the expected shape', () => {
       const args = adapter.buildArgs('analyze code', 'sys', makeOptions(), 'read-only');
       expect(args).toEqual([
-        'exec', '-o', 'json',
-        '--append-system-prompt', 'sys',
-        '--cwd', '/tmp/repo',
+        'exec',
+        '-o',
+        'json',
+        '--auto',
+        'medium',
+        '--append-system-prompt',
+        'sys',
+        '--cwd',
+        '/tmp/repo',
+        '--',
         'analyze code',
       ]);
     });
@@ -116,10 +127,16 @@ describe('DroidAdapter', () => {
     it('mutable args have the expected shape', () => {
       const args = adapter.buildArgs('fix tests', 'sys', makeOptions(), 'mutable');
       expect(args).toEqual([
-        'exec', '-o', 'json',
-        '--auto', 'high',
-        '--append-system-prompt', 'sys',
-        '--cwd', '/tmp/repo',
+        'exec',
+        '-o',
+        'json',
+        '--auto',
+        'high',
+        '--append-system-prompt',
+        'sys',
+        '--cwd',
+        '/tmp/repo',
+        '--',
         'fix tests',
       ]);
     });
@@ -155,12 +172,20 @@ describe('DroidAdapter', () => {
         const opts = makeOptions({ sessionId: 'sess-abc', model: 'claude-opus-4-8' });
         const args = adapter.buildArgs('keep going', 'sys', opts, 'mutable');
         expect(args).toEqual([
-          'exec', '-o', 'json',
-          '-m', 'claude-opus-4-8',
-          '--auto', 'high',
-          '-s', 'sess-abc',
-          '--append-system-prompt', 'sys',
-          '--cwd', '/tmp/repo',
+          'exec',
+          '-o',
+          'json',
+          '-m',
+          'claude-opus-4-8',
+          '--auto',
+          'high',
+          '-s',
+          'sess-abc',
+          '--append-system-prompt',
+          'sys',
+          '--cwd',
+          '/tmp/repo',
+          '--',
           'keep going',
         ]);
       });

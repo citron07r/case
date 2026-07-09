@@ -300,9 +300,7 @@ describe('runCliOrchestrator — re-entry', () => {
       runtimeName: 'claude-code',
     });
 
-    expect(mockBuildPipelineConfig).toHaveBeenCalledWith(
-      expect.objectContaining({ runtimeName: 'claude-code' }),
-    );
+    expect(mockBuildPipelineConfig).toHaveBeenCalledWith(expect.objectContaining({ runtimeName: 'claude-code' }));
   });
 
   it('passes runtimeName through to buildPipelineConfig on new task', async () => {
@@ -339,9 +337,7 @@ describe('runCliOrchestrator — re-entry', () => {
 
     // If buildPipelineConfig was called, verify it got runtimeName
     if (mockBuildPipelineConfig.mock.calls.length > 0) {
-      expect(mockBuildPipelineConfig).toHaveBeenCalledWith(
-        expect.objectContaining({ runtimeName: 'droid' }),
-      );
+      expect(mockBuildPipelineConfig).toHaveBeenCalledWith(expect.objectContaining({ runtimeName: 'droid' }));
     }
   });
 

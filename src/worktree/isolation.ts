@@ -74,7 +74,8 @@ export function rebaseConfigToWorktree(
   originalRepo: string,
   worktreePath: string,
 ): PipelineConfig {
-  const rebase = (p: string): string => (p.startsWith(originalRepo) ? join(worktreePath, relative(originalRepo, p)) : p);
+  const rebase = (p: string): string =>
+    p.startsWith(originalRepo) ? join(worktreePath, relative(originalRepo, p)) : p;
   return {
     ...config,
     repoPath: worktreePath,

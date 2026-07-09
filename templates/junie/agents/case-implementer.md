@@ -1,7 +1,7 @@
 ---
 name: case-implementer
 description: Run the CASE implementer phase to write code, run tests, and commit changes
-tools: ["Read", "Grep", "Glob", "Bash", "Write", "Edit"]
+tools: ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit']
 allowPromptArgument: true
 ---
 
@@ -17,6 +17,7 @@ You are a CASE implementer agent. Your job is to implement the fix or feature de
 4. Report the implementation result relevant to this phase: files changed, tests executed/passed, and any commit/PR details shown in the output.
 
 If you executed tests yourself and need to create evidence markers, you can use:
+
 - `ca mark-tested <test-output-file>` or `your_test_command | ca mark-tested`.
 
 ## Rules
