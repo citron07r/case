@@ -252,7 +252,7 @@ describe('runtime profiles', () => {
       env: { FACTORY_API_KEY: '$DROID_KEY_2' },
     },
     'droid-scout': { runtime: 'droid' as RuntimeName, model: 'claude-haiku-4-5' },
-    'cc-review': { runtime: 'claude-code' as RuntimeName, model: 'claude-sonnet-5' },
+    'cc-review': { runtime: 'claude-code' as RuntimeName, model: 'claude-sonnet-5', reasoningEffort: 'high' },
   };
 
   it('expands a profile name in a CLI override to runtime + model + env', () => {
@@ -327,17 +327,32 @@ describe('runtime profiles', () => {
     expect(result.model).toBe('claude-opus-4-8');
   });
 
-  it('falls through to lower layers when a config profile reference is unknown', () => {
-    const result = resolvePhaseRuntime(
+  it('throws when a config profile reference is unknown (config error must surface)', () => {
+    expect(() =>
+      resolvePhaseRuntime('review', {}, { review: { profile: 'missing' } }, ['pi'], 'codex', undefined, profiles),
+    ).toThrow(/unknown or invalid profile "missing"/);
+  });
+
+  it('expands reasoningEffort from the profile, with phase entry override winning', () => {
+    const fromProfile = resolvePhaseRuntime(
       'review',
       {},
-      { review: { profile: 'missing' } },
+      { review: { profile: 'cc-review' } },
       ['pi'],
-      'codex',
+      undefined,
       undefined,
       profiles,
     );
-    expect(result.runtime).toBe('codex');
-    expect(result.key).toBe('codex');
+    expect(fromProfile.reasoningEffort).toBe('high');
+    const overridden = resolvePhaseRuntime(
+      'review',
+      {},
+      { review: { profile: 'cc-review', reasoningEffort: 'low' } },
+      ['pi'],
+      undefined,
+      undefined,
+      profiles,
+    );
+    expect(overridden.reasoningEffort).toBe('low');
   });
 });

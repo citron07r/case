@@ -68,12 +68,24 @@ export class AntigravityAdapter extends CliRuntimeAdapter {
   /**
    * `agy` never prints the conversation id; recover it from the CLI's own
    * cwd-keyed cache after the run so later phases can resume the session.
+   *
+   * The cache is shared across processes, so the fallback is guarded against
+   * cross-run bleed: resumed spawns keep the id they were given, and fresh
+   * spawns only trust the cache when its value changed during this spawn
+   * (a fresh `agy` run always creates a new conversation). An unchanged
+   * value could belong to another non-isolated run on the same repo path.
    */
   override async spawn(options: SpawnAgentOptions): Promise<SpawnAgentResult> {
+    if (options.sessionId) {
+      const result = await super.spawn(options);
+      return { ...result, sessionId: result.sessionId ?? options.sessionId };
+    }
+
+    const before = readConversationIdForCwd(options.cwd);
     const result = await super.spawn(options);
     if (!result.sessionId) {
-      const sessionId = readConversationIdForCwd(options.cwd);
-      if (sessionId) return { ...result, sessionId };
+      const after = readConversationIdForCwd(options.cwd);
+      if (after && after !== before) return { ...result, sessionId: after };
     }
     return result;
   }

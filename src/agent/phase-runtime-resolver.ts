@@ -30,6 +30,8 @@ export interface PhaseRuntimeConfig {
   key: string;
   /** Environment overrides from the resolved profile. */
   env?: Record<string, string>;
+  /** Reasoning effort for runtimes that support it. */
+  reasoningEffort?: string;
 }
 
 /** Per-phase runtime configuration entry in config.json. */
@@ -38,6 +40,8 @@ export interface PhaseRuntimeEntry {
   model?: string;
   /** Name of a `runtimeProfiles` entry; mutually exclusive with `runtime`. */
   profile?: string;
+  /** Reasoning effort for runtimes that support it. */
+  reasoningEffort?: string;
 }
 
 /** Pipeline execution mode. */
@@ -94,24 +98,32 @@ export function resolvePhaseRuntime(
   }
 
   // Layer 2: Config phaseRuntimes — either an inline `{runtime, model?}`
-  // entry or a `{profile}` reference into `runtimeProfiles`.
+  // entry or a `{profile}` reference into `runtimeProfiles`. A dangling
+  // profile reference is a config error and must surface, not silently fall
+  // through to `pi` (same contract as the CLI override path above).
   const configEntry = configPhaseRuntimes[phase];
   if (configEntry?.profile) {
     const profile = profiles[configEntry.profile];
-    if (profile && isValidRuntimeName(profile.runtime)) {
-      return {
-        runtime: profile.runtime,
-        model: configEntry.model ?? profile.model,
-        key: configEntry.profile,
-        env: profile.env,
-      };
+    if (!profile || !isValidRuntimeName(profile.runtime)) {
+      throw new Error(
+        `phaseRuntimes.${phase} references unknown or invalid profile "${configEntry.profile}". ` +
+          `Known profiles: ${Object.keys(profiles).join(', ') || '(none)'}`,
+      );
     }
+    return {
+      runtime: profile.runtime,
+      model: configEntry.model ?? profile.model,
+      key: configEntry.profile,
+      env: profile.env,
+      reasoningEffort: configEntry.reasoningEffort ?? profile.reasoningEffort,
+    };
   }
   if (configEntry?.runtime && isValidRuntimeName(configEntry.runtime)) {
     return {
       runtime: configEntry.runtime,
       model: configEntry.model,
       key: configEntry.runtime,
+      reasoningEffort: configEntry.reasoningEffort,
     };
   }
 
@@ -141,7 +153,13 @@ function expandName(name: string, profiles: Record<string, RuntimeProfile>): Pha
   }
   const profile = profiles[name];
   if (profile && isValidRuntimeName(profile.runtime)) {
-    return { runtime: profile.runtime, model: profile.model, key: name, env: profile.env };
+    return {
+      runtime: profile.runtime,
+      model: profile.model,
+      key: name,
+      env: profile.env,
+      reasoningEffort: profile.reasoningEffort,
+    };
   }
   return null;
 }

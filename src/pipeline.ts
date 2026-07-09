@@ -160,25 +160,6 @@ async function runPipelineBody(
     // No existing event log — fresh start
   }
 
-  // Also try to restore sessions from the on-disk session store (belt-and-suspenders
-  // with the event log — the file may have sessions from a prior run that crashed
-  // before emitting all phase_session events).
-  if (resumed) {
-    try {
-      const diskSessions = await loadSessions(config.dataDir, task.id);
-      // Only restore sessions that aren't already in the pool (event log wins)
-      for (const [key, sessionId] of Object.entries(diskSessions)) {
-        // Keys are runtime names or profile names from config.runtimeProfiles.
-        const isKnownKey = isValidRuntimeName(key) || Boolean(config.runtimeProfiles?.[key]);
-        if (isKnownKey && !pool.hasSession(key)) {
-          pool.restore({ [key]: sessionId });
-        }
-      }
-    } catch {
-      // Session file missing or corrupt — continue without
-    }
-  }
-
   let initialRevisionRequests: Map<number, RevisionRequest[]> | undefined;
 
   if (!resumed) {
@@ -197,6 +178,27 @@ async function runPipelineBody(
     } else if (task.status !== 'active') {
       seedGraphFromTaskStatus(graph, profile, task.status);
       resumed = true;
+    }
+  }
+
+  // Restore sessions from the on-disk session store (belt-and-suspenders with
+  // the event log — the file may have sessions from a prior run that crashed
+  // before emitting all phase_session events). Runs after ALL resume paths —
+  // crash recovery, pending-revision restarts, and status-seeded restarts —
+  // so revision cycles keep their conversation continuity too.
+  if (resumed) {
+    try {
+      const diskSessions = await loadSessions(config.dataDir, task.id);
+      // Only restore sessions that aren't already in the pool (event log wins)
+      for (const [key, sessionId] of Object.entries(diskSessions)) {
+        // Keys are runtime names or profile names from config.runtimeProfiles.
+        const isKnownKey = isValidRuntimeName(key) || Boolean(config.runtimeProfiles?.[key]);
+        if (isKnownKey && !pool.hasSession(key)) {
+          pool.restore({ [key]: sessionId });
+        }
+      }
+    } catch {
+      // Session file missing or corrupt — continue without
     }
   }
 
@@ -260,12 +262,19 @@ async function runPipelineBody(
 
       // Wrap the adapter to inject model/sessionId/env into spawn options and
       // capture the returned sessionId — avoids modifying every phase runner.
+      //
+      // INVARIANT: this mutates shared `config.runtime`, which is only safe
+      // because the pipeline DAG is strictly linear (every node has a single
+      // upstream chain, so `findReadyNodes` yields at most one node per
+      // iteration). If parallel phases are ever introduced, pass the wrapper
+      // through `dispatchNode` instead of mutating config.
       let capturedSessionId: string | undefined;
       config.runtime = {
         spawn: async (options) => {
           const enriched = { ...options };
           if (phaseResolution.model) enriched.model = phaseResolution.model;
           if (phaseResolution.env) enriched.env = phaseResolution.env;
+          if (phaseResolution.reasoningEffort) enriched.reasoningEffort = phaseResolution.reasoningEffort;
           if (existingSessionId) enriched.sessionId = existingSessionId;
           if (config.agentMcpServers) enriched.mcpServers = config.agentMcpServers;
           // Retry transient failures (timeouts, rate limits, dropped sockets)

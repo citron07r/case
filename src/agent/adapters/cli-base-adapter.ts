@@ -248,21 +248,23 @@ export abstract class CliRuntimeAdapter implements CaseAgentRuntime {
       // No existing AGENTS.md — nothing to back up.
     }
 
-    const instructionContent = this.buildInstructionContent(systemPrompt, options.prompt);
-    await writeFile(instructionPath, instructionContent, 'utf-8');
-
-    log.info('spawning CLI agent', {
-      agent: options.agentName,
-      command,
-      cwd: options.cwd,
-      policy,
-      timeout,
-    });
-
-    const args = this.buildArgs(options.prompt, systemPrompt, options, policy);
-    const env = { ...process.env, ...this.buildEnv(options), ...resolveProfileEnv(options.env) };
-
     try {
+      // Inside the try/finally so a failed write (ENOSPC, permissions) still
+      // restores the user's original AGENTS.md from the backup.
+      const instructionContent = this.buildInstructionContent(systemPrompt, options.prompt);
+      await writeFile(instructionPath, instructionContent, 'utf-8');
+
+      log.info('spawning CLI agent', {
+        agent: options.agentName,
+        command,
+        cwd: options.cwd,
+        policy,
+        timeout,
+      });
+
+      const args = this.buildArgs(options.prompt, systemPrompt, options, policy);
+      const env = { ...process.env, ...this.buildEnv(options), ...resolveProfileEnv(options.env) };
+
       const { stdout, stderr, exitCode } = await this.runProcess(command, args, {
         cwd: options.cwd,
         env,
@@ -351,7 +353,7 @@ export abstract class CliRuntimeAdapter implements CaseAgentRuntime {
 
   abort(): void {
     if (this.activeProcess) {
-      this.activeProcess.kill('SIGTERM');
+      killWithEscalation(this.activeProcess);
       this.activeProcess = null;
     }
   }
@@ -400,7 +402,7 @@ export abstract class CliRuntimeAdapter implements CaseAgentRuntime {
       });
 
       const timer = setTimeout(() => {
-        child.kill('SIGTERM');
+        killWithEscalation(child);
         reject(new Error(`CLI agent timed out after ${opts.timeout}ms`));
       }, opts.timeout);
 
@@ -471,6 +473,24 @@ export abstract class CliRuntimeAdapter implements CaseAgentRuntime {
       log.error('Failed to clean up instruction file', { instructionPath });
     }
   }
+}
+
+/** Grace period before a SIGTERM'd CLI subprocess is force-killed. */
+const SIGKILL_GRACE_MS = 5_000;
+
+/**
+ * Send SIGTERM, then escalate to SIGKILL after a grace period if the child
+ * has not exited — hung CLIs that ignore SIGTERM must not leak.
+ */
+function killWithEscalation(child: ChildProcess): void {
+  child.kill('SIGTERM');
+  const killer = setTimeout(() => {
+    if (child.exitCode === null) {
+      child.kill('SIGKILL');
+    }
+  }, SIGKILL_GRACE_MS);
+  // Don't hold the event loop open for the grace timer.
+  killer.unref?.();
 }
 
 /**

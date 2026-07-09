@@ -78,7 +78,12 @@ export async function handler(argv: string[]): Promise<number> {
   let results: InstallResult[];
 
   if (isGlobal) {
-    results = installGlobal(templatesRoot, { force, tools });
+    try {
+      results = installGlobal(templatesRoot, { force, tools });
+    } catch (err) {
+      process.stderr.write(`ca setup: ${(err as Error).message}\n`);
+      return 1;
+    }
     process.stdout.write('CASE setup (global):\n');
   } else {
     // Resolve repo path from projects.json
@@ -105,7 +110,12 @@ export async function handler(argv: string[]): Promise<number> {
       return 1;
     }
 
-    results = installRepo(templatesRoot, repoPath, { force, tools });
+    try {
+      results = installRepo(templatesRoot, repoPath, { force, tools });
+    } catch (err) {
+      process.stderr.write(`ca setup: ${(err as Error).message}\n`);
+      return 1;
+    }
     process.stdout.write(`CASE setup (${repoName} → ${repoPath}):\n`);
   }
 

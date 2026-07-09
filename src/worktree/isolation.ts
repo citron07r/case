@@ -15,7 +15,7 @@
  * The caller must NOT check the branch out in the main repo when isolating
  * (git forbids one branch in two worktrees).
  */
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { cp, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createWorktree, removeWorktree } from './worktree-ops.js';
@@ -74,8 +74,10 @@ export function rebaseConfigToWorktree(
   originalRepo: string,
   worktreePath: string,
 ): PipelineConfig {
-  const rebase = (p: string): string =>
-    p.startsWith(originalRepo) ? join(worktreePath, relative(originalRepo, p)) : p;
+  // Path-boundary check: bare startsWith would also match siblings like
+  // `/repos/case-old` when originalRepo is `/repos/case`.
+  const withinRepo = (p: string): boolean => p === originalRepo || p.startsWith(originalRepo + sep);
+  const rebase = (p: string): string => (withinRepo(p) ? join(worktreePath, relative(originalRepo, p)) : p);
   return {
     ...config,
     repoPath: worktreePath,
@@ -127,6 +129,7 @@ export async function runPipelineIsolated(
   const isoConfig = rebaseConfigToWorktree(config, opts.repoPath, worktreePath);
 
   let success = false;
+  let pipelineFailed = false;
   try {
     await runPipeline({ ...isoConfig, notifier: opts.notifier, renderer: opts.renderer });
     try {
@@ -135,7 +138,21 @@ export async function runPipelineIsolated(
     } catch {
       success = false;
     }
+  } catch (err) {
+    pipelineFailed = true;
+    throw err;
   } finally {
-    await finalizeIsolation({ repoPath: opts.repoPath, worktreePath, taskId: task.id, remove: success });
+    try {
+      await finalizeIsolation({ repoPath: opts.repoPath, worktreePath, taskId: task.id, remove: success });
+    } catch (finalizeErr) {
+      const msg = finalizeErr instanceof Error ? finalizeErr.message : String(finalizeErr);
+      // Never let cleanup failure mask the pipeline's own error; when the
+      // pipeline succeeded, state copy-back matters and the error must surface.
+      if (pipelineFailed) {
+        log.error('isolated worktree finalization failed after pipeline error', { worktreePath, error: msg });
+      } else {
+        throw finalizeErr;
+      }
+    }
   }
 }

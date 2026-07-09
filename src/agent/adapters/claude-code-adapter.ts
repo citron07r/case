@@ -42,6 +42,11 @@ export class ClaudeCodeAdapter extends CliRuntimeAdapter {
       args.push('--model', options.model);
     }
 
+    // Reasoning effort passthrough (low | medium | high | xhigh | max)
+    if (options.reasoningEffort) {
+      args.push('--effort', options.reasoningEffort);
+    }
+
     // Session resumption
     if (options.sessionId) {
       args.push('--resume', options.sessionId);
@@ -49,10 +54,17 @@ export class ClaudeCodeAdapter extends CliRuntimeAdapter {
 
     // Opt-in MCP servers (e.g. RepoPromptCE) — passed inline as JSON so no temp
     // file is needed. `--strict-mcp-config` ignores any ambient project config.
+    // For read-only agents the server config itself is scoped to the
+    // allow-listed (RepoPrompt) servers, not just the tool allow-list —
+    // defense-in-depth so a non-allow-listed server is never even loaded.
     const mcpServerNames = options.mcpServers ? Object.keys(options.mcpServers) : [];
     const readOnlyMcpTools = policy === 'read-only' ? allowedReadOnlyMcpTools(mcpServerNames) : [];
     if (mcpServerNames.length > 0 && (policy === 'mutable' || readOnlyMcpTools.length > 0)) {
-      args.push('--mcp-config', JSON.stringify({ mcpServers: options.mcpServers }), '--strict-mcp-config');
+      const exposedServers =
+        policy === 'mutable'
+          ? options.mcpServers
+          : Object.fromEntries(Object.entries(options.mcpServers!).filter(([name]) => /^RepoPrompt/i.test(name)));
+      args.push('--mcp-config', JSON.stringify({ mcpServers: exposedServers }), '--strict-mcp-config');
     }
 
     if (policy === 'mutable') {

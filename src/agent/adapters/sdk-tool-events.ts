@@ -42,7 +42,9 @@ export function emitToolStart(
       args: sanitizedArgs,
     };
     if (options.eventAppender) {
-      void options.eventAppender.append(toolEvent);
+      options.eventAppender.append(toolEvent).catch((e: unknown) => {
+        log.error('tool event append failed', { error: e instanceof Error ? e.message : String(e) });
+      });
     } else if (options.traceWriter) {
       options.traceWriter.write({ ts: new Date().toISOString(), ...toolEvent });
     }
@@ -78,7 +80,9 @@ export function emitToolEnd(
       result: sanitizeForTrace(result),
     };
     if (options.eventAppender) {
-      void options.eventAppender.append(toolEvent);
+      options.eventAppender.append(toolEvent).catch((e: unknown) => {
+        log.error('tool event append failed', { error: e instanceof Error ? e.message : String(e) });
+      });
     } else if (options.traceWriter) {
       options.traceWriter.write({ ts: new Date().toISOString(), ...toolEvent });
     }

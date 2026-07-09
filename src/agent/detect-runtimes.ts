@@ -27,13 +27,22 @@ const CLI_RUNTIME_MAP: ReadonlyArray<{ binary: string; runtime: RuntimeName }> =
  *    (GOOGLE_GENAI_USE_VERTEXAI / GOOGLE_APPLICATION_CREDENTIALS).
  *  - openai-sdk: OPENAI_API_KEY (no OAuth path).
  */
-const SDK_RUNTIME_MAP: ReadonlyArray<{ runtime: RuntimeName; envVars: string[] }> = [
-  { runtime: 'claude-sdk', envVars: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'] },
+const SDK_RUNTIME_MAP: ReadonlyArray<{ runtime: RuntimeName; available: (env: NodeJS.ProcessEnv) => boolean }> = [
+  { runtime: 'claude-sdk', available: (env) => Boolean(env.ANTHROPIC_API_KEY || env.CLAUDE_CODE_OAUTH_TOKEN) },
   {
     runtime: 'gemini-sdk',
-    envVars: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_APPLICATION_CREDENTIALS'],
+    // GOOGLE_GENAI_USE_VERTEXAI is a boolean toggle — only 'true' enables
+    // Vertex auth (mirrors resolveGeminiAuth), so 'false'/'0' must not make
+    // the runtime look available.
+    available: (env) =>
+      Boolean(
+        env.GEMINI_API_KEY ||
+        env.GOOGLE_API_KEY ||
+        env.GOOGLE_GENAI_USE_VERTEXAI === 'true' ||
+        env.GOOGLE_APPLICATION_CREDENTIALS,
+      ),
   },
-  { runtime: 'openai-sdk', envVars: ['OPENAI_API_KEY'] },
+  { runtime: 'openai-sdk', available: (env) => Boolean(env.OPENAI_API_KEY) },
 ];
 
 /**
@@ -51,9 +60,9 @@ const SDK_RUNTIME_MAP: ReadonlyArray<{ runtime: RuntimeName; envVars: string[] }
 export async function detectAvailableRuntimes(): Promise<RuntimeName[]> {
   const available: RuntimeName[] = ['pi'];
 
-  // SDK runtimes: available when the provider API key is set.
-  for (const { runtime, envVars } of SDK_RUNTIME_MAP) {
-    if (envVars.some((name) => process.env[name])) {
+  // SDK runtimes: available when the provider credentials are set.
+  for (const { runtime, available: isAvailable } of SDK_RUNTIME_MAP) {
+    if (isAvailable(process.env)) {
       available.push(runtime);
     }
   }
