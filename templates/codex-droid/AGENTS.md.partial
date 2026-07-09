@@ -1,0 +1,62 @@
+<!-- CASE_PIPELINE_START -->
+## CASE Pipeline Commands
+
+This project uses the CASE agent pipeline for producing reliable PRs from GitHub/Linear issues.
+
+### Quick Start
+
+```bash
+ca run <issue>              # Run full pipeline on an issue
+ca session .                # Check current task/repo status
+ca check                    # Run convention checks
+```
+
+### Full Command Reference
+
+| Command | Purpose |
+|---------|---------|
+| `ca run <issue>` | Run the full pipeline (scout → implementer → verifier → reviewer → closer) |
+| `ca run --runtime <name> <issue>` | Run with a specific runtime (pi, claude-code, junie, codex, droid) |
+| `ca session <repo-path>` | Print session context (git state, task state, evidence markers) |
+| `ca status <task.json> <field> [value]` | Read or update a specific field in the task JSON |
+| `ca check` | Run convention checks across repos |
+| `ca check --repo <name>` | Run convention checks for a specific repo |
+| `ca bootstrap <repo>` | Verify a repo is ready for agent work |
+| `ca mark-tested` | Mark the current repo as auto-tested (pipe test output to stdin or pass file arg) |
+| `ca mark-manual-tested` | Mark the current repo as manually tested |
+| `ca mark-reviewed` | Mark the current repo as reviewed |
+| `ca watch <taskSlug>` | Live-tail the task event log for a given task |
+
+### Pipeline Phases
+
+The CASE pipeline runs these phases in order:
+
+1. **Scout** — Read-only exploration to surface relevant files, patterns, and constraints
+2. **Implementer** — Write code, run tests, commit with conventional messages
+3. **Verifier** — Validate implementation meets acceptance criteria and evidence requirements
+4. **Reviewer** — Review the PR for quality, correctness, and convention adherence
+5. **Closer** — Finalize the PR and close the issue
+6. **Retrospective** — Capture learnings for future tasks
+
+### Usage Examples
+
+```bash
+# Run pipeline on a GitHub issue number
+ca run 1234
+
+# Run pipeline on a Linear issue
+ca run DX-1234
+
+# Run with a specific runtime
+ca run --runtime claude-code 1234
+
+# Check repo readiness before starting
+ca bootstrap <repo-name>
+
+# Get session context for the current repo
+ca session .
+
+# Verify conventions after making changes
+ca check --repo <repo-name>
+```
+<!-- CASE_PIPELINE_END -->

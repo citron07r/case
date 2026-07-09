@@ -36,6 +36,45 @@ export interface CaseConfig {
   projects: string;
   /** Informational — consumed by the orchestrator/agents in a later phase. */
   defaultModel: string;
+  /** Default runtime adapter for agent execution (e.g., 'pi', 'claude-code'). */
+  defaultRuntime?: string;
+  /**
+   * Per-phase runtime overrides. Each key is a pipeline phase name
+   * (e.g., 'scout', 'implement', 'verify', 'review') mapping to a
+   * `{ runtime, model? }` entry.
+   *
+   * Example:
+   * ```json
+   * {
+   *   "scout": { "runtime": "claude-sdk", "model": "claude-haiku-4-5" },
+   *   "implement": { "profile": "droid-impl" },
+   *   "verify": { "runtime": "codex", "model": "o3" }
+   * }
+   * ```
+   */
+  phaseRuntimes?: Record<string, { runtime?: string; model?: string; profile?: string }>;
+  /**
+   * Named runtime instances. The same runtime can appear under several
+   * profiles with different models and env (API keys, OAuth account
+   * selectors like CODEX_HOME/CLAUDE_CONFIG_DIR). `$VAR` env values resolve
+   * from the parent environment at spawn time. Example:
+   * ```json
+   * {
+   *   "droid-impl": { "runtime": "droid", "model": "claude-opus-4-8", "env": { "FACTORY_API_KEY": "$DROID_KEY_2" } },
+   *   "cc-review": { "runtime": "claude-code", "model": "claude-sonnet-5" }
+   * }
+   * ```
+   */
+  runtimeProfiles?: Record<string, import('./types.js').RuntimeProfile>;
+  /**
+   * Opt-in MCP servers exposed to spawned agents that support `--mcp-config`
+   * (currently Claude Code). Same shape as a `.mcp.json` `mcpServers` map.
+   * Off by default. Example:
+   * ```json
+   * { "RepoPromptCE": { "type": "stdio", "command": "repoprompt", "args": ["mcp"] } }
+   * ```
+   */
+  agentMcpServers?: Record<string, unknown>;
 }
 
 export const DEFAULT_CONFIG: CaseConfig = {

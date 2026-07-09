@@ -81,6 +81,13 @@ export type PipelineEvent =
       durationMs: number;
     })
   | (EventMeta & {
+      event: 'phase_session';
+      phase: PipelinePhase;
+      /** Pool key: a runtime name, or a profile name from `runtimeProfiles`. */
+      runtime: string;
+      sessionId: string;
+    })
+  | (EventMeta & {
       event: 'status_changed';
       from: TaskStatus;
       to: TaskStatus;

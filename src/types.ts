@@ -111,6 +111,47 @@ export const REVIEWER_SOFT_CATEGORIES = ['test-sufficiency', 'pattern-fit'] as c
 
 export type PipelineMode = 'attended' | 'unattended';
 
+/** Available runtime adapter names for agent execution. */
+export type RuntimeName =
+  | 'pi'
+  | 'claude-sdk'
+  | 'claude-code'
+  | 'junie'
+  | 'codex'
+  | 'droid'
+  | 'cursor'
+  | 'antigravity'
+  | 'gemini'
+  | 'gemini-sdk'
+  | 'openai-sdk';
+
+/**
+ * A named runtime instance: the same runtime can appear under several
+ * profiles with different models and credentials, so pipeline agents can run
+ * e.g. two droid instances with separate API keys or two Claude Code
+ * instances with different models.
+ */
+export interface RuntimeProfile {
+  runtime: RuntimeName;
+  /** Model ID passed through to the runtime. */
+  model?: string;
+  /**
+   * Reasoning effort passed through to runtimes that support it:
+   * claude-code (`--effort low|medium|high|xhigh|max`), codex
+   * (`model_reasoning_effort` config), droid (`--reasoning-effort
+   * low|medium|high`). Antigravity encodes effort in the model display name
+   * instead; other runtimes ignore this field.
+   */
+  reasoningEffort?: string;
+  /**
+   * Environment overrides for this profile's spawns. Values starting with
+   * `$` are resolved from the parent process environment at spawn time so
+   * secrets stay out of config.json (e.g. `{ "FACTORY_API_KEY": "$DROID_KEY_1" }`).
+   * Also carries OAuth account selectors like `CODEX_HOME` or `CLAUDE_CONFIG_DIR`.
+   */
+  env?: Record<string, string>;
+}
+
 export type PipelineProfile = 'tiny' | 'standard';
 
 /** Which phases run for each profile. Order matters — pipeline executes in this order. */
@@ -161,12 +202,26 @@ export interface PipelineConfig {
   eventAppender?: import('./events/appender.js').EventAppender;
   /** Agent runtime for spawning agents. */
   runtime?: import('./agent/runtime.js').CaseAgentRuntime;
+  /** Selected runtime adapter name (resolved from CLI flag or config). */
+  runtimeName?: RuntimeName;
   /**
    * Renderer selector: `'structured'` (default) is the line-based stdout
    * renderer; `'tui'` launches a full-screen pi-tui session. Ignored when a
    * pre-built `notifier` is supplied.
    */
   renderer?: 'structured' | 'tui';
+  /** Per-phase runtime overrides from CLI flags (runtime names or profile keys). */
+  phaseRuntimeOverrides?: Partial<Record<string, string>>;
+  /** Per-phase runtime config from config.json `phaseRuntimes`. */
+  phaseRuntimes?: Record<string, { runtime?: string; model?: string; profile?: string; reasoningEffort?: string }>;
+  /** Named runtime profiles from config.json `runtimeProfiles`. */
+  runtimeProfiles?: Record<string, RuntimeProfile>;
+  /** Pipeline execution mode: 'single' (one runtime for all phases) or 'multi' (per-phase dispatch). */
+  pipelineMode?: 'single' | 'multi';
+  /** Opt-in MCP servers (`.mcp.json` shape) exposed to spawned agents that support them. */
+  agentMcpServers?: Record<string, unknown>;
+  /** Runtime pool for multi-runtime dispatch (managed by pipeline). */
+  runtimePool?: import('./agent/runtime-pool.js').RuntimePool;
 }
 
 export type EvidenceStrategy = 'ui-screenshot' | 'scenario-script' | 'test-output';
@@ -324,12 +379,25 @@ export interface SpawnAgentOptions {
   eventAppender?: import('./events/appender.js').EventAppender;
   /** Current pipeline phase (used for trace events). */
   phase?: PipelinePhase;
+  /** Session ID for resumption (SDK message file path or CLI session ID). */
+  sessionId?: string;
+  /** Opt-in MCP servers (`.mcp.json` mcpServers shape) to expose to the agent CLI. */
+  mcpServers?: Record<string, unknown>;
+  /**
+   * Environment overrides from the resolved runtime profile. `$VAR` values
+   * are resolved from the parent environment at spawn time.
+   */
+  env?: Record<string, string>;
+  /** Reasoning effort for runtimes that support it (see RuntimeProfile). */
+  reasoningEffort?: string;
 }
 
 export interface SpawnAgentResult {
   raw: string;
   result: AgentResult;
   durationMs: number;
+  /** Session identifier for resumption (SDK message file path or CLI session ID). */
+  sessionId?: string;
 }
 
 // --- Standalone CLI ---

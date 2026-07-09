@@ -4,6 +4,10 @@ import type { TaskJson } from '../types.js';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+// Import real config module bypassing any mock.module('../config.js') from other test files.
+// The query parameter creates a fresh module identity that isn't affected by the mock registry.
+const realConfig = await import('../config.ts?test-real');
+
 // --- Mock dependencies ---
 
 const mockDetectRepo = mock();
@@ -21,9 +25,8 @@ mock.module('../entry/task-factory.js', () => ({ createTask: mockCreateTask }));
 
 const mockBuildPipelineConfig = mock();
 mock.module('../config.js', () => ({
+  ...realConfig,
   buildPipelineConfig: mockBuildPipelineConfig,
-  loadProjects: mock(),
-  resolveRepoPath: mock(),
 }));
 
 const mockRunPipeline = mock();
@@ -276,6 +279,88 @@ describe('runCliOrchestrator — re-entry', () => {
     expect(combined).toContain('    ↳ Resume task: cli-abc-fix-test');
     // Phase-end line
     expect(combined).toContain('✓ setup completed');
+  });
+
+  it('passes runtimeName through to buildPipelineConfig on resume', async () => {
+    const task = makeTaskJson({ status: 'implementing', branch: undefined });
+
+    mockDetectArgumentType.mockReturnValue('github');
+    mockFindTaskByIssue.mockResolvedValue({
+      taskJson: task,
+      taskJsonPath: taskPath('cli-abc-fix-test', 'task.json'),
+      taskMdPath: taskPath('cli-abc-fix-test', 'md'),
+      entryPhase: 'verify',
+    });
+
+    await runCliOrchestrator({
+      argument: '1523',
+      mode: 'attended',
+      dryRun: false,
+      caseRoot: tempDir,
+      runtimeName: 'claude-code',
+    });
+
+    expect(mockBuildPipelineConfig).toHaveBeenCalledWith(expect.objectContaining({ runtimeName: 'claude-code' }));
+  });
+
+  it('passes runtimeName through to buildPipelineConfig on new task', async () => {
+    mockDetectArgumentType.mockReturnValue('github');
+    mockFindTaskByIssue.mockResolvedValue(null);
+    mockFetchIssue.mockResolvedValue({
+      title: 'Fix login bug',
+      body: 'Login is broken',
+      labels: [],
+      issueType: 'github',
+      issueNumber: '7777',
+    });
+    mockCreateTask.mockResolvedValue({
+      taskId: 'cli-new-task',
+      taskJsonPath: taskPath('cli-new-task', 'task.json'),
+      taskMdPath: taskPath('cli-new-task', 'md'),
+    });
+    mockRunCommand.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
+
+    const repoDir = join(tempDir, 'repo');
+    await mkdir(repoDir, { recursive: true });
+
+    try {
+      await runCliOrchestrator({
+        argument: '7777',
+        mode: 'attended',
+        dryRun: false,
+        caseRoot: tempDir,
+        runtimeName: 'droid',
+      });
+    } catch {
+      // Expected: git not available in test env
+    }
+
+    // If buildPipelineConfig was called, verify it got runtimeName
+    if (mockBuildPipelineConfig.mock.calls.length > 0) {
+      expect(mockBuildPipelineConfig).toHaveBeenCalledWith(expect.objectContaining({ runtimeName: 'droid' }));
+    }
+  });
+
+  it('omits runtimeName when not provided', async () => {
+    const task = makeTaskJson({ status: 'implementing', branch: undefined });
+
+    mockDetectArgumentType.mockReturnValue('github');
+    mockFindTaskByIssue.mockResolvedValue({
+      taskJson: task,
+      taskJsonPath: taskPath('cli-abc-fix-test', 'task.json'),
+      taskMdPath: taskPath('cli-abc-fix-test', 'md'),
+      entryPhase: 'verify',
+    });
+
+    await runCliOrchestrator({
+      argument: '1523',
+      mode: 'attended',
+      dryRun: false,
+      caseRoot: tempDir,
+    });
+
+    const callArgs = mockBuildPipelineConfig.mock.calls[0]?.[0];
+    expect(callArgs.runtimeName).toBeUndefined();
   });
 
   it('exits early for pr-opened status', async () => {

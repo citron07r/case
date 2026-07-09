@@ -29,4 +29,6 @@ export interface PipelineState {
   totalDurationMs?: number;
   failedAgent?: AgentName;
   lastSequence: number;
+  /** Runtime → session ID map, accumulated from phase_session events. Used for crash recovery. */
+  sessionIds?: Record<string, string>;
 }

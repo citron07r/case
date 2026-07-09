@@ -17,6 +17,48 @@
         "orchestrator": { "oneOf": [{ "$ref": "#/$defs/modelConfig" }, { "type": "null" }] }
       },
       "additionalProperties": false
+    },
+    "defaultRuntime": {
+      "$ref": "#/$defs/runtimeName",
+      "description": "Default runtime adapter for agent execution. Overridden by --runtime CLI flag."
+    },
+    "phaseRuntimes": {
+      "type": "object",
+      "description": "Per-phase runtime overrides. Overridden by --<phase>-runtime CLI flags.",
+      "properties": {
+        "scout": { "$ref": "#/$defs/phaseRuntimeEntry" },
+        "implement": { "$ref": "#/$defs/phaseRuntimeEntry" },
+        "verify": { "$ref": "#/$defs/phaseRuntimeEntry" },
+        "review": { "$ref": "#/$defs/phaseRuntimeEntry" }
+      },
+      "additionalProperties": false
+    },
+    "runtimeProfiles": {
+      "type": "object",
+      "description": "Named runtime instances: runtime + model + env overrides (API keys via $VAR indirection, OAuth account selectors like CODEX_HOME). Referenced from phaseRuntimes entries or per-phase CLI flags.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "runtime": { "$ref": "#/$defs/runtimeName" },
+          "model": { "type": "string" },
+          "reasoningEffort": {
+            "type": "string",
+            "description": "Reasoning effort for runtimes that support it: claude-code (low|medium|high|xhigh|max), codex (minimal|low|medium|high), droid (low|medium|high). Antigravity encodes effort in the model name."
+          },
+          "env": {
+            "type": "object",
+            "description": "Env overrides for this profile's spawns. Values starting with $ resolve from the parent environment.",
+            "additionalProperties": { "type": "string" }
+          }
+        },
+        "required": ["runtime"],
+        "additionalProperties": false
+      }
+    },
+    "agentMcpServers": {
+      "type": "object",
+      "description": "Opt-in MCP servers (`.mcp.json` mcpServers shape) exposed to agent CLIs that support them.",
+      "additionalProperties": { "type": "object" }
     }
   },
   "additionalProperties": false,
@@ -29,6 +71,39 @@
       },
       "required": ["provider", "model"],
       "additionalProperties": false
+    },
+    "runtimeName": {
+      "type": "string",
+      "enum": [
+        "pi",
+        "claude-sdk",
+        "claude-code",
+        "junie",
+        "codex",
+        "droid",
+        "cursor",
+        "antigravity",
+        "gemini",
+        "gemini-sdk",
+        "openai-sdk"
+      ]
+    },
+    "phaseRuntimeEntry": {
+      "type": "object",
+      "properties": {
+        "runtime": { "$ref": "#/$defs/runtimeName" },
+        "model": { "type": "string", "description": "Optional model ID passed through to the runtime." },
+        "profile": {
+          "type": "string",
+          "description": "Name of a runtimeProfiles entry; mutually exclusive with runtime."
+        },
+        "reasoningEffort": {
+          "type": "string",
+          "description": "Reasoning effort for runtimes that support it; overrides the profile's value."
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [{ "required": ["runtime"] }, { "required": ["profile"] }]
     }
   }
 }

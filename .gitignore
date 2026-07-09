@@ -1,6 +1,8 @@
 # Repo-local Case runtime state. Target repos should ignore this directory too;
 # `ca bootstrap` adds the rule automatically.
 .case/
+.junie/
+.vera/
 
 # User-local project manifest (lives in ~/.config/case/projects.json)
 projects.json

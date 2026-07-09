@@ -16,7 +16,7 @@ import { getCurrentPromptVersions, findPriorRunId } from './versioning/prompt-tr
 import { EventAppender } from './events/appender.js';
 import { generatePlan } from './events/plan.js';
 import { projectMetrics } from './events/projections.js';
-import { PiRuntimeAdapter } from './agent/adapters/pi-adapter.js';
+import { createRuntime, isValidRuntimeName } from './agent/adapters/registry.js';
 import { createLogger } from './util/logger.js';
 import { buildGraph } from './dag/builder.js';
 import { executeGraph, type ExecuteGraphContext } from './dag/executor.js';
@@ -25,6 +25,12 @@ import type { DagNode } from './dag/types.js';
 import { loadEventsFromFile, reduceEvents } from './events/reducer.js';
 import { restoreGraphState } from './dag/restore.js';
 import type { PipelineGraph } from './dag/types.js';
+import { RuntimePool } from './agent/runtime-pool.js';
+import { withRetry } from './agent/retry.js';
+import { resolvePhaseRuntime } from './agent/phase-runtime-resolver.js';
+import { detectAvailableRuntimes } from './agent/detect-runtimes.js';
+import { saveSessions, loadSessions } from './state/session-store.js';
+import type { OverridablePhase } from './agent/phase-runtime-resolver.js';
 
 const log = createLogger();
 
@@ -61,7 +67,11 @@ export async function runPipeline(config: PipelineConfig): Promise<void> {
 
   // Ctrl+C: abort the active agent and clean up.
   const sigintHandler = () => {
-    config.runtime?.abort();
+    if (config.runtimePool) {
+      config.runtimePool.abortAll();
+    } else {
+      config.runtime?.abort();
+    }
     if (tuiRenderer) tuiRenderer.destroy();
     process.exit(130);
   };
@@ -88,7 +98,22 @@ async function runPipelineBody(
   const maxRevisionCycles = config.maxRevisionCycles ?? 2;
 
   const runId = crypto.randomUUID();
-  config.runtime ??= new PiRuntimeAdapter();
+
+  // Multi-runtime support: initialize RuntimePool for per-phase dispatch.
+  // The pool lazily creates adapters and tracks session IDs across phases.
+  const pool = config.runtimePool ?? new RuntimePool();
+  config.runtimePool = pool;
+
+  // Auto-detect available runtimes for the phase resolver fallback layer.
+  const detectedRuntimes = await detectAvailableRuntimes();
+
+  const hadInjectedRuntime = config.runtime !== undefined;
+  const singleRuntimeName = config.runtimeName ?? 'pi';
+
+  // Legacy single-runtime: still set config.runtime for phases that read it directly.
+  // When a test or caller injects a runtime object, keep that object unless
+  // explicit per-phase dispatch is configured.
+  config.runtime ??= createRuntime(singleRuntimeName);
 
   // Event log is mutable runtime state — lives under <repo>/.case/<taskId>/events/.
   const appender = new EventAppender(config.dataDir, task.id, runId, store);
@@ -123,6 +148,10 @@ async function runPipelineBody(
         if (state.outcome === 'running') {
           restoreGraphState(graph, state);
           appender.restoreState(state);
+          // Restore session IDs from event log state (phase_session events)
+          if (state.sessionIds) {
+            pool.restore(state.sessionIds);
+          }
           resumed = true;
         }
       }
@@ -152,6 +181,27 @@ async function runPipelineBody(
     }
   }
 
+  // Restore sessions from the on-disk session store (belt-and-suspenders with
+  // the event log — the file may have sessions from a prior run that crashed
+  // before emitting all phase_session events). Runs after ALL resume paths —
+  // crash recovery, pending-revision restarts, and status-seeded restarts —
+  // so revision cycles keep their conversation continuity too.
+  if (resumed) {
+    try {
+      const diskSessions = await loadSessions(config.dataDir, task.id);
+      // Only restore sessions that aren't already in the pool (event log wins)
+      for (const [key, sessionId] of Object.entries(diskSessions)) {
+        // Keys are runtime names or profile names from config.runtimeProfiles.
+        const isKnownKey = isValidRuntimeName(key) || Boolean(config.runtimeProfiles?.[key]);
+        if (isKnownKey && !pool.hasSession(key)) {
+          pool.restore({ [key]: sessionId });
+        }
+      }
+    } catch {
+      // Session file missing or corrupt — continue without
+    }
+  }
+
   // Prompt versions are static package assets; run metrics are appended under the repo .case dir.
   const promptVersions = await getCurrentPromptVersions(config.packageRoot);
   let outcome: 'completed' | 'failed' = 'completed';
@@ -164,6 +214,19 @@ async function runPipelineBody(
   // same findings (scout runs once per pipeline).
   const scoutSlot: { current: ScoutFindings | null } = { current: null };
 
+  // Determine whether per-phase dispatch is active. When no per-phase
+  // overrides are set, we normally use the original config.runtime for
+  // back-compat with injected test runtimes. Auto/native resolution may still
+  // choose a different runtime than the single-runtime default; in that case
+  // CLI-created configs must dispatch through the pool.
+  const hasMultiRuntime =
+    (config.phaseRuntimeOverrides && Object.keys(config.phaseRuntimeOverrides).length > 0) ||
+    (config.phaseRuntimes && Object.keys(config.phaseRuntimes).length > 0) ||
+    config.pipelineMode === 'multi';
+
+  // Preserve the original runtime for single-runtime fallback path.
+  const originalRuntime = config.runtime!;
+
   const ctx: ExecuteGraphContext = {
     graph,
     appender,
@@ -171,7 +234,63 @@ async function runPipelineBody(
     notifier,
     initialRevisionRequests,
     dispatchPhase: async (node: DagNode, revision?: RevisionRequest) => {
-      return dispatchNode(node, config, store, previousResults, notifier, revision, {
+      // Resolve the runtime for this phase before dispatch
+      const phaseResolution = resolvePhaseRuntime(
+        node.phase,
+        (config.phaseRuntimeOverrides ?? {}) as Partial<Record<OverridablePhase, string>>,
+        config.phaseRuntimes ?? {},
+        detectedRuntimes,
+        config.runtimeName,
+        config.pipelineMode,
+        config.runtimeProfiles ?? {},
+      );
+
+      const usePoolForResolvedRuntime =
+        hasMultiRuntime || (!hadInjectedRuntime && phaseResolution.runtime !== singleRuntimeName);
+
+      // Choose the adapter: resolved-runtime dispatch uses the pool (keyed by
+      // profile name when one applies, so two profiles on the same runtime
+      // stay independent); legacy single-runtime keeps the original
+      // config.runtime.
+      const phaseAdapter = usePoolForResolvedRuntime
+        ? pool.getAdapter(phaseResolution.key, phaseResolution.runtime)
+        : originalRuntime;
+
+      // Pass session ID from pool for session continuity (same profile/runtime
+      // running multiple phases resumes the conversation).
+      const existingSessionId = pool.getSessionId(phaseResolution.key);
+
+      // Wrap the adapter to inject model/sessionId/env into spawn options and
+      // capture the returned sessionId — avoids modifying every phase runner.
+      //
+      // INVARIANT: this mutates shared `config.runtime`, which is only safe
+      // because the pipeline DAG is strictly linear (every node has a single
+      // upstream chain, so `findReadyNodes` yields at most one node per
+      // iteration). If parallel phases are ever introduced, pass the wrapper
+      // through `dispatchNode` instead of mutating config.
+      let capturedSessionId: string | undefined;
+      config.runtime = {
+        spawn: async (options) => {
+          const enriched = { ...options };
+          if (phaseResolution.model) enriched.model = phaseResolution.model;
+          if (phaseResolution.env) enriched.env = phaseResolution.env;
+          if (phaseResolution.reasoningEffort) enriched.reasoningEffort = phaseResolution.reasoningEffort;
+          if (existingSessionId) enriched.sessionId = existingSessionId;
+          if (config.agentMcpServers) enriched.mcpServers = config.agentMcpServers;
+          // Retry transient failures (timeouts, rate limits, dropped sockets)
+          // with backoff before surfacing them to the pipeline.
+          const spawnResult = await withRetry(() => phaseAdapter.spawn(enriched), {
+            onRetry: (attempt, delayMs, reason) =>
+              notifier?.send?.(`Retry ${attempt} for ${node.phase} (${delayMs}ms): ${reason}`.slice(0, 200)),
+          });
+          capturedSessionId = spawnResult.sessionId;
+          return spawnResult;
+        },
+        createTools: phaseAdapter.createTools.bind(phaseAdapter),
+        abort: phaseAdapter.abort.bind(phaseAdapter),
+      };
+
+      const result = await dispatchNode(node, config, store, previousResults, notifier, revision, {
         incrementHumanOverrides: () => {
           humanOverrides++;
         },
@@ -187,6 +306,32 @@ async function runPipelineBody(
           scoutSlot.current = f;
         },
       });
+
+      // Capture session state after phase completes
+      if (capturedSessionId) {
+        pool.recordSession(phaseResolution.key, capturedSessionId);
+
+        // Emit phase_session event for crash recovery
+        try {
+          await appender.append({
+            event: 'phase_session',
+            phase: node.phase,
+            runtime: phaseResolution.key,
+            sessionId: capturedSessionId,
+          });
+        } catch {
+          // Non-fatal — session state is also persisted to disk below
+        }
+
+        // Persist session map to disk for belt-and-suspenders crash recovery
+        try {
+          await saveSessions(config.dataDir, task.id, pool.toJSON());
+        } catch {
+          // Non-fatal — event log has the session data too
+        }
+      }
+
+      return result;
     },
   };
 

@@ -1,5 +1,9 @@
 import { describe, it, expect, mock, beforeEach } from 'bun:test';
 
+// Import real config module bypassing any mock.module('../config.js') from other test files.
+// The query parameter creates a fresh module identity that isn't affected by the mock registry.
+const realConfig = await import('../config.ts?test-real');
+
 /**
  * Pipeline tool tests.
  *
@@ -11,7 +15,10 @@ const mockRunPipeline = mock();
 const mockBuildPipelineConfig = mock();
 
 mock.module('../pipeline.js', () => ({ runPipeline: mockRunPipeline }));
-mock.module('../config.js', () => ({ buildPipelineConfig: mockBuildPipelineConfig }));
+mock.module('../config.js', () => ({
+  ...realConfig,
+  buildPipelineConfig: mockBuildPipelineConfig,
+}));
 
 const { createPipelineTool } = await import('../agent/tools/pipeline-tool.js');
 

@@ -199,7 +199,7 @@ export interface DetectedRepoForSynthesis {
  * Specifically:
  *   - `evidenceStrategy`, `description`, `verificationNotes`, `credentials`
  *     come from the interview.
- *   - `commands` start from `detected.commands`; each entry in
+ *   - `commands` start from `detected.commands`; each non-empty entry in
  *     `commandOverrides` replaces (or adds) the matching key.
  *   - `name`, `path`, `remote`, `language`, `packageManager` come from
  *     mechanical detection — the human is not asked about these.
@@ -209,10 +209,6 @@ export function synthesizeProjectEntry(findings: InterviewFindings, detected: De
   for (const [key, value] of Object.entries(findings.commandOverrides)) {
     if (typeof value === 'string' && value.trim().length > 0) {
       commands[key] = value;
-    } else if (typeof value === 'string' && value.trim().length === 0) {
-      // Empty string = delete the command. Lets the agent remove placeholder
-      // scripts (e.g., `echo "Error: no test specified" && exit 1`).
-      delete commands[key];
     }
   }
 

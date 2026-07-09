@@ -1,7 +1,9 @@
 import { dirname, isAbsolute, resolve } from 'node:path';
-import type { PipelineConfig, PipelineMode, ProjectEntry } from './types.js';
+import type { PipelineConfig, PipelineMode, ProjectEntry, RuntimeName } from './types.js';
 import { isEmbeddedPackageRoot, resolveDataDir, resolvePackageRoot } from './paths.js';
 import { configExists, readConfig } from './data-dir.js';
+import { isValidRuntimeName } from './agent/adapters/registry.js';
+import type { OverridablePhase, PipelineExecutionMode } from './agent/phase-runtime-resolver.js';
 
 interface ProjectsManifest {
   repos: ProjectEntry[];
@@ -101,6 +103,12 @@ export async function buildPipelineConfig(opts: {
   taskJsonPath: string;
   mode?: PipelineMode;
   dryRun?: boolean;
+  /** Explicit runtime name from CLI flag — overrides config default. */
+  runtimeName?: RuntimeName;
+  /** Per-phase runtime overrides from CLI flags. */
+  phaseRuntimeOverrides?: Partial<Record<OverridablePhase, string>>;
+  /** Pipeline execution mode: 'native' (single runtime) or 'multi' (per-phase dispatch). */
+  pipelineMode?: PipelineExecutionMode;
 }): Promise<PipelineConfig> {
   const taskJsonPath = resolve(opts.taskJsonPath);
   const raw = await Bun.file(taskJsonPath).text();
@@ -125,6 +133,31 @@ export async function buildPipelineConfig(opts: {
   // Mode priority: CLI flag > task JSON field > default
   const mode = opts.mode ?? task.mode ?? 'attended';
 
+  // Runtime resolution: CLI flag > config.json defaultRuntime > undefined (pipeline default)
+  let runtimeName: RuntimeName | undefined = opts.runtimeName;
+  let phaseRuntimes: Record<string, { runtime?: string; model?: string; profile?: string }> | undefined;
+  let runtimeProfiles: Record<string, import('./types.js').RuntimeProfile> | undefined;
+  let agentMcpServers: Record<string, unknown> | undefined;
+  try {
+    if (configExists()) {
+      const cfg = readConfig();
+      if (!runtimeName && cfg.defaultRuntime && isValidRuntimeName(cfg.defaultRuntime)) {
+        runtimeName = cfg.defaultRuntime as RuntimeName;
+      }
+      if (cfg.phaseRuntimes) {
+        phaseRuntimes = cfg.phaseRuntimes;
+      }
+      if (cfg.runtimeProfiles) {
+        runtimeProfiles = cfg.runtimeProfiles;
+      }
+      if (cfg.agentMcpServers) {
+        agentMcpServers = cfg.agentMcpServers;
+      }
+    }
+  } catch {
+    // Config read failure — fall through to pipeline default
+  }
+
   return {
     mode,
     taskJsonPath,
@@ -136,5 +169,11 @@ export async function buildPipelineConfig(opts: {
     dataDir,
     maxRetries: 1,
     dryRun: opts.dryRun ?? false,
+    runtimeName,
+    phaseRuntimeOverrides: opts.phaseRuntimeOverrides,
+    phaseRuntimes,
+    runtimeProfiles,
+    agentMcpServers,
+    pipelineMode: opts.pipelineMode,
   };
 }

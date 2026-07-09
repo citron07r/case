@@ -25,8 +25,14 @@ Done.`;
     expect(result.error).toContain('start delimiter not found');
   });
 
-  it('returns synthetic failed when end delimiter is missing', () => {
-    const result = parseAgentResult('<<<AGENT_RESULT\n{"status":"completed"}\nno end');
+  it('parses a trailing block whose end delimiter was trimmed by the runtime', () => {
+    const result = parseAgentResult('<<<AGENT_RESULT\n{"status": "completed", "summary": "ok"}');
+    expect(result.status).toBe('completed');
+    expect(result.summary).toBe('ok');
+  });
+
+  it('returns synthetic failed when end delimiter is missing and remainder is not JSON', () => {
+    const result = parseAgentResult('<<<AGENT_RESULT talking about the format, no block');
     expect(result.status).toBe('failed');
     expect(result.error).toContain('end delimiter not found');
   });

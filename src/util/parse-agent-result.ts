@@ -28,11 +28,13 @@ export function parseAgentResult(raw: string): AgentResult {
 
   const afterStart = startIdx + START_DELIMITER.length;
   const endIdx = raw.indexOf(END_DELIMITER, afterStart);
-  if (endIdx === -1) {
+  // Some runtimes trim the trailing delimiter off the final message (observed
+  // with droid). When the block otherwise ends the output, parse the
+  // remainder as the JSON payload instead of rejecting the whole result.
+  const jsonText = (endIdx === -1 ? raw.slice(afterStart) : raw.slice(afterStart, endIdx)).trim();
+  if (endIdx === -1 && !jsonText.startsWith('{')) {
     return syntheticFailed('AGENT_RESULT end delimiter not found');
   }
-
-  const jsonText = raw.slice(afterStart, endIdx).trim();
 
   let parsed: unknown;
   try {

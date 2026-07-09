@@ -18,6 +18,11 @@ outcome)` and pattern-matches on the returned `OutcomeAction`:
 - `skip-to` — jump forward, emitting a warning
 - `surface` — bubble to a human; do not auto-recover
 
+A separate, lower layer handles transient spawn failures (timeouts, rate
+limits, dropped sockets): `withRetry` in
+[`src/agent/retry.ts`](../src/agent/retry.ts) retries the agent spawn itself
+with backoff before an outcome ever reaches this matrix.
+
 ## Phase: scout
 
 The scout is advisory and runs before any code is written. Every failure mode

@@ -61,6 +61,23 @@ export async function runBootstrap(repoName: string, caseRoot = resolvePackageRo
     if (result.exitCode !== 0) ok = false;
   }
 
+  // Optional: build a semantic search index so the scout phase can use
+  // `vera search` instead of plain grep. Non-gating — a missing vera binary or
+  // a failed index never blocks agent readiness.
+  if (ok && isVeraAvailable()) {
+    const start = Date.now();
+    const command = 'vera index .';
+    const result = await runCommandLine(command, { cwd: repoPath, timeout: 300_000 });
+    steps.push({
+      label: 'vera index (semantic index for scout)',
+      command,
+      exitCode: result.exitCode,
+      durationMs: Date.now() - start,
+      output: `${result.stdout}${result.stderr}`.trim(),
+    });
+    // Intentionally non-gating: do not flip `ok` on index failure.
+  }
+
   return {
     repo,
     repoPath,
@@ -68,6 +85,15 @@ export async function runBootstrap(repoName: string, caseRoot = resolvePackageRo
     totalDurationMs: steps.reduce((sum, step) => sum + step.durationMs, 0),
     ok,
   };
+}
+
+/** True when the `vera` semantic-search CLI is available on PATH. */
+function isVeraAvailable(): boolean {
+  try {
+    return Bun.which('vera') !== null;
+  } catch {
+    return false;
+  }
 }
 
 export async function handler(argv: string[]): Promise<number> {

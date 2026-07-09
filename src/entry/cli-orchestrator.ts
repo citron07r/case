@@ -4,14 +4,23 @@ import { findTaskByIssue, findTaskByMarker } from './task-scanner.js';
 import { createTask } from './task-factory.js';
 import { buildPipelineConfig } from '../config.js';
 import { runPipeline } from '../pipeline.js';
+import { runPipelineIsolated } from '../worktree/isolation.js';
 import { runBootstrap } from '../commands/bootstrap.js';
 import { runCommand } from '../util/run-command.js';
 import { createStructuredLogRenderer } from '../render/structured-log.js';
 import { formatSetupStep } from '../render/format.js';
 import type { Notifier } from '../notify.js';
-import type { IssueContext, PipelineMode, PipelinePhase, TaskCreateRequest, EvidenceStrategy } from '../types.js';
+import type {
+  IssueContext,
+  PipelineMode,
+  PipelinePhase,
+  TaskCreateRequest,
+  EvidenceStrategy,
+  RuntimeName,
+} from '../types.js';
 import { resolveEvidenceStrategy } from '../types.js';
 import type { TaskMatch } from './task-scanner.js';
+import type { PipelineExecutionMode, OverridablePhase } from '../agent/phase-runtime-resolver.js';
 
 export interface CliOrchestratorOptions {
   /** Issue number, Linear ID, or free text. Undefined = re-entry via .case/active. */
@@ -23,9 +32,29 @@ export interface CliOrchestratorOptions {
   caseRoot: string;
   /** Renderer override: 'tui' for full-screen TUI mode. */
   renderer?: 'structured' | 'tui';
+  /** Runtime adapter name from CLI flag. */
+  runtimeName?: RuntimeName;
+  /** Per-phase runtime overrides from CLI flags (e.g., --scout-runtime claude-sdk). */
+  phaseRuntimeOverrides?: Partial<Record<OverridablePhase, string>>;
+  /** Pipeline execution mode: 'single' (one runtime for all phases) or 'multi' (per-phase dispatch). */
+  pipelineMode?: PipelineExecutionMode;
+  /** Run the pipeline inside a dedicated git worktree. */
+  isolated?: boolean;
 }
 
 const SETUP_PHASE: PipelinePhase = 'setup';
+
+/** Dispatch to the pipeline, optionally inside an isolated git worktree. */
+async function dispatchPipeline(
+  config: Awaited<ReturnType<typeof buildPipelineConfig>>,
+  opts: { isolated?: boolean; repoPath: string; notifier: Notifier; renderer?: 'structured' | 'tui' },
+): Promise<void> {
+  if (opts.isolated) {
+    await runPipelineIsolated(config, { repoPath: opts.repoPath, notifier: opts.notifier, renderer: opts.renderer });
+  } else {
+    await runPipeline({ ...config, notifier: opts.notifier, renderer: opts.renderer });
+  }
+}
 
 /**
  * Emit a setup-phase tool line via the notifier. We bypass the Notifier's
@@ -48,7 +77,18 @@ function setupStep(notifier: Notifier, label: string, detail?: string): void {
  *   4. Dispatch to runPipeline()
  */
 export async function runCliOrchestrator(options: CliOrchestratorOptions): Promise<void> {
-  const { argument, mode, dryRun, fresh, caseRoot, renderer } = options;
+  const {
+    argument,
+    mode,
+    dryRun,
+    fresh,
+    caseRoot,
+    renderer,
+    runtimeName,
+    phaseRuntimeOverrides,
+    pipelineMode,
+    isolated,
+  } = options;
 
   const notifier = createStructuredLogRenderer({ mode });
   const setupStartedAt = Date.now();
@@ -71,7 +111,19 @@ export async function runCliOrchestrator(options: CliOrchestratorOptions): Promi
   }
 
   if (match) {
-    return resumeTask(match, detected.path, mode, dryRun, notifier, setupStartedAt, renderer);
+    return resumeTask(
+      match,
+      detected.path,
+      mode,
+      dryRun,
+      notifier,
+      setupStartedAt,
+      renderer,
+      runtimeName,
+      phaseRuntimeOverrides,
+      pipelineMode,
+      isolated,
+    );
   }
 
   // No existing task found — create new or exit
@@ -92,8 +144,9 @@ export async function runCliOrchestrator(options: CliOrchestratorOptions): Promi
   const branchName = deriveBranchName(issueContext);
   setupStep(notifier, 'Branch', branchName);
 
-  // Create or checkout branch
-  await ensureBranch(branchName, detected.path);
+  // Create or checkout branch. When isolating we skip the in-place checkout —
+  // git forbids the same branch in two worktrees; the worktree takes the branch.
+  if (!isolated) await ensureBranch(branchName, detected.path);
 
   // Create task files
   const strategy = resolveEvidenceStrategy(detected.project);
@@ -131,9 +184,12 @@ export async function runCliOrchestrator(options: CliOrchestratorOptions): Promi
     taskJsonPath: taskResult.taskJsonPath,
     mode,
     dryRun,
+    runtimeName,
+    phaseRuntimeOverrides,
+    pipelineMode,
   });
 
-  await runPipeline({ ...config, notifier, renderer });
+  await dispatchPipeline(config, { isolated, repoPath: detected.path, notifier, renderer });
 }
 
 /**
@@ -148,6 +204,10 @@ async function resumeTask(
   notifier: Notifier,
   setupStartedAt: number,
   renderer?: 'structured' | 'tui',
+  runtimeName?: RuntimeName,
+  phaseRuntimeOverrides?: Partial<Record<OverridablePhase, string>>,
+  pipelineMode?: PipelineExecutionMode,
+  isolated?: boolean,
 ): Promise<void> {
   const { taskJson, taskJsonPath, entryPhase } = match;
 
@@ -163,7 +223,7 @@ async function resumeTask(
   setupStep(notifier, 'Resume task', `${taskJson.id} (entry: ${entryPhase})`);
 
   // Checkout the task's branch if it has one
-  if (taskJson.branch) {
+  if (taskJson.branch && !isolated) {
     await ensureBranch(taskJson.branch, repoPath, true);
     setupStep(notifier, 'Branch', taskJson.branch);
   }
@@ -173,11 +233,14 @@ async function resumeTask(
     taskJsonPath,
     mode,
     dryRun,
+    runtimeName,
+    phaseRuntimeOverrides,
+    pipelineMode,
   });
 
   notifier.phaseEnd(SETUP_PHASE, 'cli', Date.now() - setupStartedAt, 'completed');
 
-  await runPipeline({ ...config, notifier, renderer });
+  await dispatchPipeline(config, { isolated, repoPath, notifier, renderer });
 }
 
 /**

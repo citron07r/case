@@ -254,6 +254,84 @@ Priority:
 --model flag > explicit spawn options > config file > hardcoded default
 ```
 
+## Runtimes
+
+Each pipeline phase can execute on a different agent runtime. The built-in default is PI (in-process); external coding-agent CLIs and provider SDKs are supported through adapters.
+
+| Runtime       | Kind       | Requires                                         | Session resume                 | Read-only enforcement      | Status       |
+| ------------- | ---------- | ------------------------------------------------ | ------------------------------ | -------------------------- | ------------ |
+| `pi`          | in-process | PI model auth                                    | transcript file reload         | tool scoping               | verified     |
+| `claude-code` | CLI        | `claude` on PATH                                 | `--resume <id>`                | `--allowedTools=Read,Bash` | verified     |
+| `codex`       | CLI        | `codex` on PATH                                  | `codex exec resume <id>`       | `--sandbox read-only`      | verified     |
+| `droid`       | CLI        | `droid` on PATH                                  | `-s <id>`                      | `--auto medium`            | verified     |
+| `junie`       | CLI        | `junie` on PATH                                  | `--session-id <id>`            | soft (AGENTS.md)           | experimental |
+| `cursor`      | CLI        | `cursor-agent` on PATH                           | `--resume <id>`                | soft (AGENTS.md)           | experimental |
+| `antigravity` | CLI        | `agy` on PATH                                    | `--conversation <id>`          | soft (AGENTS.md)           | verified     |
+| `gemini`      | CLI        | `gemini` on PATH                                 | none — fresh session per phase | soft (AGENTS.md)           | experimental |
+| `claude-sdk`  | SDK        | `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` | message-file reload            | tool policy (throws)       | unit-tested  |
+| `gemini-sdk`  | SDK        | `GEMINI_API_KEY`/Vertex ADC                      | message-file reload            | tool policy (throws)       | unit-tested  |
+| `openai-sdk`  | SDK        | `OPENAI_API_KEY`                                 | message-file reload            | tool policy (throws)       | unit-tested  |
+
+"Verified" = exercised end-to-end on a live pipeline run. "Experimental" = implemented against documented CLI interfaces but not verified against a live binary. Mutable agents (implementer, retrospective) run with full permissions on CLI runtimes (`--dangerously-skip-permissions` for Claude Code, `--dangerously-bypass-approvals-and-sandbox` for Codex — its workspace-write sandbox blocks the `.git` writes that commits require); pair with `ca run --isolated` for worktree containment.
+
+Select runtimes per run or per phase:
+
+```bash
+ca run --task <file> -r claude-code                      # one runtime for the whole run
+ca run --task <file> --scout-runtime claude-code \
+  --implement-runtime codex --verify-runtime droid       # per-phase dispatch
+ca run --task <file> --pipeline-mode single              # force one auto-detected runtime
+```
+
+Or in `~/.config/case/config.json`:
+
+```json
+{
+  "defaultRuntime": "claude-code",
+  "phaseRuntimes": {
+    "scout": { "runtime": "claude-sdk" },
+    "implement": { "runtime": "codex" }
+  }
+}
+```
+
+**Runtime profiles** let the same runtime serve several pipeline agents with different models and credentials — e.g. two droid instances on separate Factory API keys, or two Claude Code agents on different models. A profile pins `runtime` + optional `model` + optional `env`; per-phase flags and `phaseRuntimes` entries accept profile names:
+
+```json
+{
+  "runtimeProfiles": {
+    "droid-scout": {
+      "runtime": "droid",
+      "model": "claude-haiku-4-5",
+      "reasoningEffort": "low",
+      "env": { "FACTORY_API_KEY": "$DROID_KEY_1" }
+    },
+    "droid-impl": {
+      "runtime": "droid",
+      "model": "claude-opus-4-8",
+      "reasoningEffort": "high",
+      "env": { "FACTORY_API_KEY": "$DROID_KEY_2" }
+    },
+    "cc-review": { "runtime": "claude-code", "model": "claude-sonnet-5", "reasoningEffort": "medium" }
+  },
+  "phaseRuntimes": {
+    "scout": { "profile": "droid-scout" },
+    "implement": { "profile": "droid-impl" },
+    "review": { "profile": "cc-review", "reasoningEffort": "high" }
+  }
+}
+```
+
+`reasoningEffort` (per profile, or per phase entry — the entry wins) maps to each runtime's own dial: Claude Code `--effort low|medium|high|xhigh|max`, Codex `model_reasoning_effort` (`minimal|low|medium|high`), Droid `--reasoning-effort low|medium|high`. Antigravity selects effort through the model display name instead (e.g. `"Gemini 3.5 Flash (Low)"` vs `"(High)"`) — use the `model` field. Junie, Cursor, Gemini CLI, and the SDK runtimes have no effort dial and ignore the field. This lets cheap phases (scout) run low-effort while implement/review run high, without changing models.
+
+Profile `env` values starting with `$` resolve from the parent environment at spawn time, so API keys stay out of config.json. The same mechanism selects OAuth accounts for CLIs that key their login to a home directory (`CODEX_HOME` for Codex, `CLAUDE_CONFIG_DIR` for Claude Code), provider keys for the SDK runtimes (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`), and Junie's headless auth (`JUNIE_API_KEY`, plus BYOK keys `JUNIE_ANTHROPIC_API_KEY`/`JUNIE_OPENAI_API_KEY`/`JUNIE_GOOGLE_API_KEY`/`JUNIE_GROK_API_KEY`/`JUNIE_OPENROUTER_API_KEY` with `JUNIE_LLM_PROVIDER`). PI provider/model combos (Anthropic, Google, OpenAI, xAI, …) are configured via the `models` section; PI reads credentials from its own auth store.
+
+Both extremes work: one runtime for every agent (`-r droid`, or `--pipeline-mode single` to auto-pick), or a different runtime/profile per phase — any mix of PI, Claude Code, Codex, Droid, Junie, Cursor, Antigravity, Gemini, and the SDK runtimes.
+
+Resolution precedence per phase: CLI flag (`--<phase>-runtime`, runtime or profile name) > config `phaseRuntimes` (`{runtime}` or `{profile}` entry) > auto-detect (when exactly one non-PI runtime is available) > config `defaultRuntime` > `pi`. The `close` and `retrospective` phases follow the run-level runtime (`-r`/`defaultRuntime`); they have no per-phase flags. Sessions persist per profile/runtime in `.case/<task>/sessions.json`, so a crashed run resumes the same conversations and two profiles on one runtime never share a session.
+
+`ca setup` installs integration templates for external tools (Claude Code commands, Junie agents, a Codex/Droid `AGENTS.md` section). The templates shell out to `ca` — the CASE orchestrator always runs the pipeline; host tools are entry points, not pipeline executors.
+
 ## Repository Map
 
 Target repos are listed in `~/.config/case/projects.json` (created by `ca init` + `ca onboard`). The schema is `projects.schema.json` in this repo.
