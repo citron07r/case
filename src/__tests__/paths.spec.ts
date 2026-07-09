@@ -15,12 +15,6 @@ import {
   resolveRepoRunLog,
   resolveRepoTaskJson,
 } from '../paths.js';
-import {
-  getNativeGlobalMappings,
-  getNativeRepoMappings,
-  isValidSetupMode,
-  ALL_MODES,
-} from '../setup/paths.js';
 
 describe('resolvePackageRoot', () => {
   it('returns the case repo root when invoked from src/paths.ts', () => {
@@ -156,114 +150,6 @@ describe('path helpers', () => {
     expect(resolveRepoTaskJson(repo, 'foo-1')).toBe('/tmp/repo/.case/tasks/active/foo-1.task.json');
     expect(resolveRepoLearnings(repo)).toBe('/tmp/repo/.case/learnings.md');
     expect(resolveRepoRunLog(repo)).toBe('/tmp/repo/.case/run-log.jsonl');
-  });
-});
-
-describe('isValidSetupMode', () => {
-  it('accepts integrated and native', () => {
-    expect(isValidSetupMode('integrated')).toBe(true);
-    expect(isValidSetupMode('native')).toBe(true);
-  });
-
-  it('rejects invalid mode names', () => {
-    expect(isValidSetupMode('bogus')).toBe(false);
-    expect(isValidSetupMode('')).toBe(false);
-  });
-
-  it('ALL_MODES contains both modes', () => {
-    expect(ALL_MODES).toContain('integrated');
-    expect(ALL_MODES).toContain('native');
-    expect(ALL_MODES.length).toBe(2);
-  });
-});
-
-describe('getNativeGlobalMappings', () => {
-  it('returns junie-native mappings with 7 files', () => {
-    const mappings = getNativeGlobalMappings(['junie']);
-    expect(mappings.length).toBe(7);
-    const srcs = mappings.map((m) => m.src);
-    expect(srcs).toContain('junie-native/skills/case-workflow/SKILL.md');
-    expect(srcs).toContain('junie-native/commands/case-native.md');
-    expect(srcs).toContain('junie-native/agents/case-native-scout.md');
-    expect(srcs).toContain('junie-native/agents/case-native-implementer.md');
-    expect(srcs).toContain('junie-native/agents/case-native-verifier.md');
-    expect(srcs).toContain('junie-native/agents/case-native-reviewer.md');
-    expect(srcs).toContain('junie-native/hooks/case-hooks.json');
-    // Destinations use case-workflow and case-native- prefixes (no conflict with integrated)
-    expect(mappings.every((m) => m.dest.includes('.junie'))).toBe(true);
-    expect(mappings.some((m) => m.dest.includes('case-workflow'))).toBe(true);
-  });
-
-  it('returns claude-code-native mappings with 5 files', () => {
-    const mappings = getNativeGlobalMappings(['claude-code']);
-    expect(mappings.length).toBe(5);
-    const srcs = mappings.map((m) => m.src);
-    expect(srcs).toContain('claude-code-native/commands/case-native.md');
-    expect(srcs).toContain('claude-code-native/commands/case-scout.md');
-    expect(srcs).toContain('claude-code-native/commands/case-implement.md');
-    expect(srcs).toContain('claude-code-native/commands/case-verify.md');
-    expect(srcs).toContain('claude-code-native/skills/case-principles.md');
-    expect(mappings.every((m) => m.dest.includes('.claude'))).toBe(true);
-  });
-
-  it('returns codex-native mapping with agentsMdAppend', () => {
-    const mappings = getNativeGlobalMappings(['codex']);
-    expect(mappings.length).toBe(1);
-    expect(mappings[0].src).toBe('codex-droid-native/AGENTS.md.partial');
-    expect(mappings[0].agentsMdAppend).toBe(true);
-    expect(mappings[0].dest).toContain('.codex');
-  });
-
-  it('skips droid for global install (no global config dir)', () => {
-    const mappings = getNativeGlobalMappings(['droid']);
-    expect(mappings.length).toBe(0);
-  });
-
-  it('returns all tools combined without duplicates', () => {
-    const mappings = getNativeGlobalMappings(['claude-code', 'junie', 'codex', 'droid']);
-    // 5 (claude) + 7 (junie) + 1 (codex) + 0 (droid) = 13
-    expect(mappings.length).toBe(13);
-  });
-});
-
-describe('getNativeRepoMappings', () => {
-  const repo = '/tmp/test-repo';
-
-  it('returns junie-native repo mappings with 7 files', () => {
-    const mappings = getNativeRepoMappings(repo, ['junie']);
-    expect(mappings.length).toBe(7);
-    expect(mappings.every((m) => m.dest.startsWith(repo))).toBe(true);
-    expect(mappings.some((m) => m.dest.includes('case-hooks.json'))).toBe(true);
-  });
-
-  it('returns claude-code-native repo mappings with 5 files', () => {
-    const mappings = getNativeRepoMappings(repo, ['claude-code']);
-    expect(mappings.length).toBe(5);
-    expect(mappings.some((m) => m.dest.includes('case-principles.md'))).toBe(true);
-  });
-
-  it('codex + droid together produce only one native AGENTS.md entry', () => {
-    const mappings = getNativeRepoMappings(repo, ['codex', 'droid']);
-    const agentsMd = mappings.filter((m) => m.dest.endsWith('AGENTS.md'));
-    expect(agentsMd.length).toBe(1);
-    expect(agentsMd[0].src).toBe('codex-droid-native/AGENTS.md.partial');
-    expect(agentsMd[0].agentsMdAppend).toBe(true);
-  });
-
-  it('native mappings do not conflict with integrated mapping destinations', () => {
-    const { getGlobalMappings } = require('../setup/paths.js');
-    const integrated = getGlobalMappings(['claude-code', 'junie', 'codex', 'droid']);
-    const native = getNativeGlobalMappings(['claude-code', 'junie', 'codex', 'droid']);
-    const integratedDests = new Set(integrated.map((m: any) => m.dest));
-    const nativeDests = new Set(native.map((m: any) => m.dest));
-    // The only potential overlap is .codex/AGENTS.md (both use agentsMdAppend with different markers)
-    for (const dest of nativeDests) {
-      if (integratedDests.has(dest)) {
-        // Must be an agentsMdAppend entry (they coexist via different markers)
-        const nativeMapping = native.find((m: any) => m.dest === dest);
-        expect(nativeMapping!.agentsMdAppend).toBe(true);
-      }
-    }
   });
 });
 

@@ -7,13 +7,11 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import type { TemplateMapping, ToolName, SetupMode } from './paths.js';
-import { getGlobalMappings, getRepoMappings, getNativeGlobalMappings, getNativeRepoMappings } from './paths.js';
+import type { TemplateMapping, ToolName } from './paths.js';
+import { getGlobalMappings, getRepoMappings } from './paths.js';
 
 const CASE_START_MARKER = '<!-- CASE_PIPELINE_START -->';
 const CASE_END_MARKER = '<!-- CASE_PIPELINE_END -->';
-const CASE_NATIVE_START_MARKER = '<!-- CASE_NATIVE_PIPELINE_START -->';
-const CASE_NATIVE_END_MARKER = '<!-- CASE_NATIVE_PIPELINE_END -->';
 
 export type InstallAction = 'created' | 'skipped' | 'overwritten' | 'appended';
 
@@ -25,7 +23,6 @@ export interface InstallResult {
 export interface InstallOptions {
   force?: boolean;
   tools?: ToolName[];
-  mode?: SetupMode;
 }
 
 /**
@@ -34,14 +31,7 @@ export interface InstallOptions {
  */
 export function installGlobal(templatesRoot: string, options: InstallOptions = {}): InstallResult[] {
   const tools = options.tools ?? ['claude-code', 'junie', 'codex', 'droid'];
-  const mode = options.mode ?? 'integrated';
-  const mappings = mode === 'native'
-    ? getNativeGlobalMappings(tools)
-    : getGlobalMappings(tools);
-  const markers = mode === 'native'
-    ? { start: CASE_NATIVE_START_MARKER, end: CASE_NATIVE_END_MARKER }
-    : { start: CASE_START_MARKER, end: CASE_END_MARKER };
-  return installMappings(templatesRoot, mappings, options.force ?? false, markers);
+  return installMappings(templatesRoot, getGlobalMappings(tools), options.force ?? false);
 }
 
 /**
@@ -50,14 +40,7 @@ export function installGlobal(templatesRoot: string, options: InstallOptions = {
  */
 export function installRepo(templatesRoot: string, repoPath: string, options: InstallOptions = {}): InstallResult[] {
   const tools = options.tools ?? ['claude-code', 'junie', 'codex', 'droid'];
-  const mode = options.mode ?? 'integrated';
-  const mappings = mode === 'native'
-    ? getNativeRepoMappings(repoPath, tools)
-    : getRepoMappings(repoPath, tools);
-  const markers = mode === 'native'
-    ? { start: CASE_NATIVE_START_MARKER, end: CASE_NATIVE_END_MARKER }
-    : { start: CASE_START_MARKER, end: CASE_END_MARKER };
-  return installMappings(templatesRoot, mappings, options.force ?? false, markers);
+  return installMappings(templatesRoot, getRepoMappings(repoPath, tools), options.force ?? false);
 }
 
 interface MarkerPair {

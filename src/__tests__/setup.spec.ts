@@ -54,9 +54,6 @@ describe('ca setup --help', () => {
     expect(output).toContain('--global');
     expect(output).toContain('--tool');
     expect(output).toContain('--force');
-    expect(output).toContain('--mode');
-    expect(output).toContain('native');
-    expect(output).toContain('integrated');
   });
 
   it('-h is an alias for --help', async () => {
@@ -87,12 +84,6 @@ describe('ca setup validation', () => {
     const code = await handler(['--global', '--tool', 'invalid']);
     expect(code).toBe(1);
     expect(errCapture.lines.join('')).toContain("invalid tool 'invalid'");
-  });
-
-  it('rejects invalid --mode value', async () => {
-    const code = await handler(['--global', '--mode', 'bogus']);
-    expect(code).toBe(1);
-    expect(errCapture.lines.join('')).toContain("invalid mode 'bogus'");
   });
 });
 
@@ -127,7 +118,18 @@ describe('ca setup <repo-name>', () => {
     // Set up a minimal projects.json with config
     await writeFile(
       join(tempDir, 'projects.json'),
-      JSON.stringify({ repos: [{ name: 'existing-repo', path: '/tmp/existing', remote: 'git@x', language: 'ts', packageManager: 'bun', commands: {} }] }),
+      JSON.stringify({
+        repos: [
+          {
+            name: 'existing-repo',
+            path: '/tmp/existing',
+            remote: 'git@x',
+            language: 'ts',
+            packageManager: 'bun',
+            commands: {},
+          },
+        ],
+      }),
     );
 
     // Write config.json so loadProjectsManifest finds it
@@ -145,14 +147,16 @@ describe('ca setup <repo-name>', () => {
       await writeFile(
         join(tempDir, 'projects.json'),
         JSON.stringify({
-          repos: [{
-            name: 'test-repo',
-            path: repoDir,
-            remote: 'git@github.com:org/test.git',
-            language: 'typescript',
-            packageManager: 'bun',
-            commands: {},
-          }],
+          repos: [
+            {
+              name: 'test-repo',
+              path: repoDir,
+              remote: 'git@github.com:org/test.git',
+              language: 'typescript',
+              packageManager: 'bun',
+              commands: {},
+            },
+          ],
         }),
       );
 
@@ -181,14 +185,16 @@ describe('ca setup <repo-name>', () => {
       await writeFile(
         join(tempDir, 'projects.json'),
         JSON.stringify({
-          repos: [{
-            name: 'test-repo',
-            path: repoDir,
-            remote: 'git@github.com:org/test.git',
-            language: 'typescript',
-            packageManager: 'bun',
-            commands: {},
-          }],
+          repos: [
+            {
+              name: 'test-repo',
+              path: repoDir,
+              remote: 'git@github.com:org/test.git',
+              language: 'typescript',
+              packageManager: 'bun',
+              commands: {},
+            },
+          ],
         }),
       );
 
@@ -216,14 +222,16 @@ describe('ca setup <repo-name>', () => {
       await writeFile(
         join(tempDir, 'projects.json'),
         JSON.stringify({
-          repos: [{
-            name: 'test-repo',
-            path: repoDir,
-            remote: 'git@github.com:org/test.git',
-            language: 'typescript',
-            packageManager: 'bun',
-            commands: {},
-          }],
+          repos: [
+            {
+              name: 'test-repo',
+              path: repoDir,
+              remote: 'git@github.com:org/test.git',
+              language: 'typescript',
+              packageManager: 'bun',
+              commands: {},
+            },
+          ],
         }),
       );
 
@@ -251,73 +259,5 @@ describe('ca setup <repo-name>', () => {
     } finally {
       await rm(repoDir, { recursive: true, force: true });
     }
-  });
-});
-
-describe('ca setup --global --mode native', () => {
-  it('installs native global files', async () => {
-    const code = await handler(['--global', '--mode', 'native']);
-    expect(code).toBe(0);
-
-    const output = outCapture.lines.join('');
-    expect(output).toContain('CASE setup (global, native)');
-    expect(output).toContain('file(s) installed');
-  });
-
-  it('installs native junie files with --tool junie', async () => {
-    const code = await handler(['--global', '--mode', 'native', '--tool', 'junie', '--force']);
-    expect(code).toBe(0);
-
-    const output = outCapture.lines.join('');
-    // Should reference case-native and case-workflow paths, not integrated ones
-    expect(output).toContain('case-native');
-    expect(output).toContain('case-workflow');
-    // 7 junie-native files
-    const fileLines = output.split('\n').filter((l: string) => l.includes('case-native') || l.includes('case-workflow') || l.includes('case-hooks'));
-    expect(fileLines.length).toBe(7);
-  });
-
-  it('installs native claude-code files with --tool claude-code', async () => {
-    const code = await handler(['--global', '--mode', 'native', '--tool', 'claude-code', '--force']);
-    expect(code).toBe(0);
-
-    const output = outCapture.lines.join('');
-    expect(output).not.toContain('.junie');
-    // 5 claude-code-native files
-    const fileLines = output.split('\n').filter((l: string) => l.includes('case-') && l.trim().startsWith('●'));
-    expect(fileLines.length).toBe(5);
-  });
-
-  it('default mode is integrated (no --mode flag)', async () => {
-    const code = await handler(['--global']);
-    expect(code).toBe(0);
-
-    const output = outCapture.lines.join('');
-    // Should say "global" not "global, native"
-    expect(output).toContain('CASE setup (global)');
-    expect(output).not.toContain('native');
-  });
-
-  it('both modes can coexist without conflicts', async () => {
-    // Install integrated first (uses --force since homedir may already have files)
-    const code1 = await handler(['--global', '--force']);
-    expect(code1).toBe(0);
-    const integratedOutput = outCapture.lines.join('');
-    outCapture.lines.length = 0;
-
-    // Install native second
-    const code2 = await handler(['--global', '--mode', 'native', '--force']);
-    expect(code2).toBe(0);
-    const nativeOutput = outCapture.lines.join('');
-
-    // Integrated installed its files (case.md, case-scout.md, etc.)
-    expect(integratedOutput).toContain('case.md');
-    expect(integratedOutput).toContain('case-scout.md');
-    expect(integratedOutput).not.toContain('case-native');
-
-    // Native installed its files (case-native.md, case-native-scout.md, case-hooks.json, etc.)
-    expect(nativeOutput).toContain('case-native');
-    expect(nativeOutput).toContain('case-hooks.json');
-    expect(nativeOutput).toContain('case-workflow');
   });
 });
